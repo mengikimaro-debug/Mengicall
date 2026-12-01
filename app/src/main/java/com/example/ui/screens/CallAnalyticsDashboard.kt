@@ -646,13 +646,9 @@ private fun DurationPerContactChartCard(
                             cornerRadius = radius
                         )
                         val barWidth = (size.width * fraction * progress).coerceAtLeast(size.height)
-                        val barColors = if (index == 0) {
-                            listOf(primaryColor, goldColor)
-                        } else {
-                            listOf(primaryColor, secondaryColor)
-                        }
+                        val barColor = if (index == 0) goldColor else primaryColor
                         drawRoundRect(
-                            brush = Brush.horizontalGradient(barColors),
+                            color = barColor,
                             size = Size(barWidth, size.height),
                             cornerRadius = radius
                         )
@@ -932,10 +928,7 @@ private fun DailyActivityBarChartCard(
                             if (day.callCount > 0) {
                                 val h = (size.height * ratio * progress).coerceAtLeast(10.dp.toPx())
                                 drawRoundRect(
-                                    brush = Brush.verticalGradient(
-                                        if (isSelected) listOf(primaryColor, secondaryColor)
-                                        else listOf(secondaryColor, primaryColor)
-                                    ),
+                                    color = if (isSelected) primaryColor else secondaryColor,
                                     topLeft = Offset(0f, size.height - h),
                                     size = Size(size.width, h),
                                     cornerRadius = corner
@@ -1017,7 +1010,7 @@ private fun TimeOfDayHabitsCard(
                         if (slot.callCount > 0) {
                             val w = (size.width * frac * progress).coerceAtLeast(size.height)
                             drawRoundRect(
-                                brush = Brush.horizontalGradient(listOf(gold, primary)),
+                                color = primary,
                                 size = Size(w, size.height),
                                 cornerRadius = cr
                             )

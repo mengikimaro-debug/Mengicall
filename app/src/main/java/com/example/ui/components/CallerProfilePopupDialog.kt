@@ -361,15 +361,15 @@ fun CallerProfilePopupDialog(
                                     if (whatsAppPresence.hasWhatsApp) {
                                         ProfileBadgePill(
                                             text = "WhatsApp",
-                                            bgColor = if (extendedColors.isDark) Color(0xFF133824) else Color(0xFFD8F5E3),
-                                            fgColor = if (extendedColors.isDark) Color(0xFF4ADE80) else Color(0xFF126E37)
+                                            bgColor = if (extendedColors.isDark) Color(0xFF1A2E23) else Color(0xFFDCECE3),
+                                            fgColor = if (extendedColors.isDark) Color(0xFF9AC9AD) else Color(0xFF285C3F)
                                         )
                                     }
                                     if (whatsAppPresence.hasWhatsAppBusiness) {
                                         ProfileBadgePill(
                                             text = "WA Business",
-                                            bgColor = if (extendedColors.isDark) Color(0xFF113537) else Color(0xFFD4F3F2),
-                                            fgColor = if (extendedColors.isDark) Color(0xFF5EEAD4) else Color(0xFF0F766E)
+                                            bgColor = if (extendedColors.isDark) Color(0xFF1B2D32) else Color(0xFFDCEAEA),
+                                            fgColor = if (extendedColors.isDark) Color(0xFFA0CBD4) else Color(0xFF28555E)
                                         )
                                     }
                                 }
@@ -482,7 +482,7 @@ fun CallerProfilePopupDialog(
                                     onClick = { onOpenWhatsApp(primaryPhone, false) },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF15803D),
+                                        containerColor = Color(0xFF357350),
                                         contentColor = Color.White
                                     ),
                                     modifier = Modifier
@@ -505,7 +505,7 @@ fun CallerProfilePopupDialog(
                                     onClick = { onOpenWhatsApp(primaryPhone, true) },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF0F766E),
+                                        containerColor = Color(0xFF3B6D78),
                                         contentColor = Color.White
                                     ),
                                     modifier = Modifier

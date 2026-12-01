@@ -56,6 +56,11 @@ git push origin v1.0.0
 ```
 Au fungua **Releases -> Draft a new release**, weka tag `v1.0.0`, kisha bonyeza **Publish release**. GitHub Actions itaunganisha faili za APK, AAB, na SHA-256 kiotomatiki kwenye Release hiyo.
 
+### 4. Mfumo wa Automatic Update & Auto-Install ndani ya App
+- Kila APK inayotengenezwa na GitHub Actions inajua repository yako ya GitHub kiotomatiki (`BuildConfig.GITHUB_REPO`).
+- Mara tu unapotoa Release mpya kwenye GitHub (mfano `v1.0.1`), MengiCall inakagua kiotomatiki, inapakua APK mpya, inathibitisha `SHA256SUMS.txt`, na kuanzisha Android `PackageInstaller` yenyewe (kwenye Android 12+ inatumia `USER_ACTION_NOT_REQUIRED` kwa self-update ya moja kwa moja baada ya kuruhusu **"Allow from this source"** mara moja).
+- **Muhimu:** Hakikisha umeweka secrets tatu (`KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`) kwenye GitHub ili toleo jipya liwe na saini moja na toleo la zamani na kuji-install juu yake bila kukataliwa na Android.
+
 ---
 
 ## Building Locally

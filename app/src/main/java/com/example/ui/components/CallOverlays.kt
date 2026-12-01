@@ -132,7 +132,7 @@ fun PopupCallOverlayCard(
     val answerGreen = if (isDark) CallGreenDark else CallGreenLight
     val answerGreenContainer = if (isDark) CallGreenContainerDark else CallGreenContainerLight
     val hangupRed = if (isDark) CrimsonAlert else CrimsonLightError
-    val holdAmber = if (isDark) Color(0xFFD97706) else AmberLightAccent
+    val holdAmber = extendedColors.favorite
     val holdAmberContainer = extendedColors.favoriteContainer
 
     val infinite = rememberInfiniteTransition(label = "popup_pulse")

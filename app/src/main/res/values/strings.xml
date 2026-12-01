@@ -81,7 +81,13 @@
     <string name="cd_delete_recording">Delete recording</string>
     <string name="cd_open_backup">Backup and restore</string>
 
-    <!-- Backup & Analytics -->
+    <!-- Backup, Analytics & Updates -->
     <string name="backup_hub_title">Backup &amp; Restore</string>
     <string name="analytics_title">Call Analytics</string>
+    <string name="app_updates_title">App Updates</string>
+    <string name="auto_update_title">Automatic Updates</string>
+    <string name="github_repo_label">GitHub Repository (owner/repo)</string>
+    <string name="check_updates_now">Check for Updates</string>
+    <string name="install_update_now">Install Update</string>
+    <string name="allow_install_permission">Allow Auto-Install</string>
 </resources>

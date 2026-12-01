@@ -1,10 +1,27 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,11 +55,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +79,7 @@ import com.example.ui.components.SimCallIconWithBadge
 import com.example.ui.components.SimCallMiniBadgePill
 import com.example.ui.components.formatCallDuration
 import com.example.ui.components.formatRelativeTimestamp
+import com.example.ui.components.nextGenPressScale
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMengiColors
 
@@ -114,7 +134,14 @@ fun PremiumDialpadContent(
                 .weight(1f),
             contentAlignment = Alignment.BottomCenter
         ) {
-            if (callLogMatches.isNotEmpty() || extraContactMatches.isNotEmpty()) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = callLogMatches.isNotEmpty() || extraContactMatches.isNotEmpty(),
+                enter = fadeIn(tween(180)) + scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+                ),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.97f, animationSpec = tween(140))
+            ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
@@ -259,8 +286,8 @@ fun PremiumDialpadContent(
                 text = dialInput,
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = if (dialInput.length > 13) 22.sp else 29.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = if (dialInput.length > 13) 23.sp else 30.sp,
+                    fontWeight = FontWeight.SemiBold
                 ),
                 color = colorScheme.onSurface,
                 textAlign = TextAlign.Center,
@@ -293,13 +320,20 @@ fun PremiumDialpadContent(
 
         HorizontalDivider(color = colorScheme.outlineVariant)
 
-        // Action Pills when digits are entered
-        if (dialInput.isNotBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        // Action Pills when digits are entered (smooth spring reveal)
+        AnimatedVisibility(
+            visible = dialInput.isNotBlank(),
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium)
+            ) + fadeIn(tween(160)),
+            exit = shrinkVertically(animationSpec = tween(150)) + fadeOut(tween(130))
+        ) {
+            Column {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 FilledTonalButton(
                     onClick = { onSaveNumberAsContact(dialInput) },
                     shape = RoundedCornerShape(20.dp),
@@ -353,12 +387,13 @@ fun PremiumDialpadContent(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Samsung One UI 8.5 Clean Keypad Grid
+        // Modern Tactile Spring Keypad Grid
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -369,12 +404,34 @@ fun PremiumDialpadContent(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     row.forEach { key ->
+                        val keyInteraction = remember { MutableInteractionSource() }
+                        val isKeyPressed by keyInteraction.collectIsPressedAsState()
+                        val keyScale by animateFloatAsState(
+                            targetValue = if (isKeyPressed) 0.91f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.52f,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "dial_key_scale_${key.digit}"
+                        )
+                        val keySurfaceColor by animateColorAsState(
+                            targetValue = if (isKeyPressed) colorScheme.primaryContainer else colorScheme.surface,
+                            animationSpec = tween(durationMillis = 110),
+                            label = "dial_key_color_${key.digit}"
+                        )
+
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(58.dp)
+                                .graphicsLayer {
+                                    scaleX = keyScale
+                                    scaleY = keyScale
+                                }
                                 .clip(RoundedCornerShape(29.dp))
                                 .combinedClickable(
+                                    interactionSource = keyInteraction,
+                                    indication = LocalIndication.current,
                                     onClick = { onDigitClick(key.digit) },
                                     onLongClick = {
                                         if (key.digit == "0") onDigitClick("+")
@@ -383,8 +440,8 @@ fun PremiumDialpadContent(
                                 )
                                 .testTag("dial_key_${key.digit}"),
                             shape = RoundedCornerShape(29.dp),
-                            color = colorScheme.surface,
-                            border = BorderStroke(0.5.dp, extendedColors.cardBorder)
+                            color = keySurfaceColor,
+                            border = BorderStroke(0.9.dp, extendedColors.cardBorder)
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -393,8 +450,8 @@ fun PremiumDialpadContent(
                                 Text(
                                     text = key.digit,
                                     style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 26.sp
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 27.sp
                                     ),
                                     color = colorScheme.onSurface
                                 )
@@ -402,8 +459,9 @@ fun PremiumDialpadContent(
                                     Text(
                                         text = key.letters,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            letterSpacing = 0.8.sp
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.6.sp
                                         ),
                                         color = colorScheme.onSurfaceVariant
                                     )
@@ -417,37 +475,46 @@ fun PremiumDialpadContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Samsung One UI 8.5 Call Row: Direct Icon-Only Line 1 + Main Green Call + Direct Icon-Only Line 2
+        // Animated Call Row: Direct Icon-Only Line 1 + Main Green Call + Direct Icon-Only Line 2
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (dialInput.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .clickable { onCallWithSimSlot(0) }
-                        .testTag("dialpad_call_line1_btn"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SimCallIconWithBadge(
-                        simNumber = 1,
-                        iconTint = extendedColors.incomingAccent,
-                        badgeTextColor = extendedColors.incomingAccent,
-                        size = 26.dp,
-                        contentDescription = "Call using Line 1"
-                    )
+            AnimatedVisibility(
+                visible = dialInput.isNotBlank(),
+                enter = fadeIn(tween(160)) + scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+                ) + expandHorizontally(),
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.72f) + shrinkHorizontally()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .nextGenPressScale(pressedScale = 0.90f) { onCallWithSimSlot(0) }
+                            .testTag("dialpad_call_line1_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SimCallIconWithBadge(
+                            simNumber = 1,
+                            iconTint = extendedColors.incomingAccent,
+                            badgeTextColor = extendedColors.incomingAccent,
+                            size = 26.dp,
+                            contentDescription = "Call using Line 1"
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(24.dp))
                 }
-                Spacer(modifier = Modifier.width(24.dp))
             }
 
             Surface(
                 modifier = Modifier
                     .size(64.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onCallDefaultOrAsk)
+                    .nextGenPressScale(pressedScale = 0.90f, onClick = onCallDefaultOrAsk)
                     .testTag("dialpad_call_primary_btn"),
                 shape = CircleShape,
                 color = extendedColors.incomingAccent,
@@ -463,23 +530,32 @@ fun PremiumDialpadContent(
                 }
             }
 
-            if (dialInput.isNotBlank()) {
-                Spacer(modifier = Modifier.width(24.dp))
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .clickable { onCallWithSimSlot(1) }
-                        .testTag("dialpad_call_line2_btn"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SimCallIconWithBadge(
-                        simNumber = 2,
-                        iconTint = colorScheme.primary,
-                        badgeTextColor = colorScheme.primary,
-                        size = 26.dp,
-                        contentDescription = "Call using Line 2"
-                    )
+            AnimatedVisibility(
+                visible = dialInput.isNotBlank(),
+                enter = fadeIn(tween(160)) + scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+                ) + expandHorizontally(),
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.72f) + shrinkHorizontally()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(modifier = Modifier.width(24.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .nextGenPressScale(pressedScale = 0.90f) { onCallWithSimSlot(1) }
+                            .testTag("dialpad_call_line2_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SimCallIconWithBadge(
+                            simNumber = 2,
+                            iconTint = colorScheme.primary,
+                            badgeTextColor = colorScheme.primary,
+                            size = 26.dp,
+                            contentDescription = "Call using Line 2"
+                        )
+                    }
                 }
             }
         }

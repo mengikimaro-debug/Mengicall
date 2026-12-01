@@ -1,8 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,12 +34,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,14 +60,14 @@ import java.util.Locale
 // Samsung One UI 8.5 Signature Squircle Shape for icons, tiles & emblems
 val OneUiSquircleShape: Shape = RoundedCornerShape(percent = 36)
 
-// Samsung One UI 8.5 Contacts Avatar Palette
+// Matte Mineral Contacts Avatar Palette (Zero Gloss / Non-Neon)
 private val OneUiAvatarColors = listOf(
-    Color(0xFF0381FE), // One UI Blue
-    Color(0xFF1FC055), // One UI Phone Green
-    Color(0xFF00A896), // One UI Mint Teal
-    Color(0xFFF59E0B), // One UI Warm Gold
-    Color(0xFF7C5CFF), // One UI Soft Violet
-    Color(0xFFEC4899)  // One UI Coral Rose
+    Color(0xFF385E83), // Matte Steel Blue
+    Color(0xFF3F7558), // Matte Sage Green
+    Color(0xFF44747E), // Matte Dusty Teal
+    Color(0xFF8F6D3C), // Matte Ochre Sand
+    Color(0xFF625D85), // Matte Dusty Violet
+    Color(0xFF526476)  // Matte Pewter Slate
 )
 
 /**
@@ -71,13 +80,32 @@ fun Modifier.nextGenAuroraBackdrop(
 }
 
 /**
- * Clean One UI tactile ripple clickable modifier.
+ * Modern flagship spring tactile press scale + Material ripple clickable modifier.
  */
 fun Modifier.nextGenPressScale(
-    pressedScale: Float = 0.98f,
+    pressedScale: Float = 0.965f,
     onClick: () -> Unit
 ): Modifier = composed {
-    this.clickable(onClick = onClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.58f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "mengi_press_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            onClick = onClick
+        )
 }
 
 /**
@@ -126,12 +154,12 @@ fun NextGenGlassCard(
         MaterialTheme.colorScheme.surface
     }
     val borderColor = accentColor ?: extended.cardBorder
-    val borderWidth = if (accentColor != null) 1.dp else 0.6.dp
+    val borderWidth = if (accentColor != null) 1.2.dp else 0.9.dp
 
     val cardModifier = if (onClick != null) {
         modifier
             .clip(shape)
-            .clickable(onClick = onClick)
+            .nextGenPressScale(pressedScale = 0.975f, onClick = onClick)
     } else {
         modifier
     }
@@ -141,7 +169,7 @@ fun NextGenGlassCard(
         shape = shape,
         color = baseFill,
         tonalElevation = 0.dp,
-        shadowElevation = if (extended.isDark) 0.dp else 2.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(width = borderWidth, color = borderColor)
     ) {
         Column(
@@ -195,7 +223,7 @@ fun NextGenIconOrb(
 @Composable
 fun SimCallIconWithBadge(
     simNumber: Int,
-    iconTint: Color = Color(0xFF1FC055),
+    iconTint: Color = Color(0xFF357350),
     badgeBgColor: Color = Color.Unspecified,
     badgeTextColor: Color = iconTint,
     size: Dp = 24.dp,
@@ -203,7 +231,7 @@ fun SimCallIconWithBadge(
     modifier: Modifier = Modifier
 ) {
     val safeNum = if (simNumber == 2) "2" else "1"
-    val badgeFontSp = (size.value * 0.44f).coerceAtLeast(8.5f).sp
+    val badgeFontSp = (size.value * 0.45f).coerceAtLeast(9.5f).sp
     val numColor = if (badgeTextColor == Color.Unspecified) iconTint else badgeTextColor
     Box(
         modifier = modifier.size(size)

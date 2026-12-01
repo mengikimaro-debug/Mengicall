@@ -5,14 +5,21 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,9 +43,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -71,7 +81,9 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.AndroidAuthorityManager
+import com.example.core.AppUpdateState
 import com.example.core.CryptoManager
+import com.example.core.GitHubAppUpdater
 import com.example.core.HapticVibrationManager
 import com.example.data.ContactItem
 import com.example.data.DeviceTelecomSync
@@ -90,6 +102,7 @@ import com.example.ui.components.OneUiSquircleShape
 import com.example.ui.components.OneUiSubScreenScaffold
 import com.example.ui.components.SimPickerDialog
 import com.example.ui.components.nextGenAuroraBackdrop
+import com.example.ui.screens.AppUpdateScreenContent
 import com.example.ui.screens.BackupRestoreSheetContent
 import com.example.ui.screens.CallAnalyticsDashboardScreen
 import com.example.ui.screens.CallerDetailTarget
@@ -103,6 +116,7 @@ import com.example.ui.screens.SettingsAndVaultSheetContent
 import com.example.ui.theme.LocalMengiColors
 import com.example.ui.theme.MengiCallTheme
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,6 +157,16 @@ fun MengiCallApp(
     val analyticsRange by viewModel.analyticsRange.collectAsStateWithLifecycle()
     val callAnalytics by viewModel.callAnalytics.collectAsStateWithLifecycle()
     val activeDestination by viewModel.activeDestination.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val canInstallUpdates by viewModel.canInstallUpdates.collectAsStateWithLifecycle()
+    val effectiveGithubRepo = remember(prefs.githubRepo) {
+        GitHubAppUpdater.resolveEffectiveRepo(prefs.githubRepo)
+    }
+    val hasPendingUpdate = updateState is AppUpdateState.UpdateAvailable ||
+        updateState is AppUpdateState.Downloading ||
+        updateState is AppUpdateState.Verifying ||
+        updateState is AppUpdateState.PermissionRequired ||
+        updateState is AppUpdateState.Installing
 
     var showOptionsPopup by remember { mutableStateOf(false) }
 
@@ -283,12 +307,24 @@ fun MengiCallApp(
                     )
                 },
                 topBar = {
-                    MengiPremiumTopHeader(
-                        currentPage = pagerState.currentPage,
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = viewModel::updateSearchQuery,
-                        onOpenOptions = { toggleOptionsPopup() }
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        MengiPremiumTopHeader(
+                            currentPage = pagerState.currentPage,
+                            searchQuery = searchQuery,
+                            isOptionsOpen = showOptionsPopup && activeDestination == AppDestination.MAIN,
+                            onSearchQueryChange = viewModel::updateSearchQuery,
+                            onOpenOptions = { toggleOptionsPopup() }
+                        )
+                        LiveAutoUpdateStatusStrip(
+                            updateState = updateState,
+                            onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
+                            onAllowInstallPermission = {
+                                context.startActivity(
+                                    GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
+                                )
+                            }
+                        )
+                    }
                 },
                     bottomBar = {
                         MengiSlideBottomBar(
@@ -308,6 +344,18 @@ fun MengiCallApp(
                             .background(MaterialTheme.colorScheme.background)
                             .padding(innerPadding)
                     ) { page ->
+                        val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                        val clampedAbsOffset = abs(pageOffset).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val depthScale = 1f - (clampedAbsOffset * 0.045f)
+                                    scaleX = depthScale
+                                    scaleY = depthScale
+                                    alpha = 1f - (clampedAbsOffset * 0.24f)
+                                }
+                        ) {
                         when (page) {
                             0 -> PremiumDialpadContent(
                                 dialInput = dialInput,
@@ -428,6 +476,7 @@ fun MengiCallApp(
                                 onSyncDeviceContacts = { requestCoreTelecomPermissions() }
                             )
                         }
+                        }
                     }
                 }
 
@@ -437,21 +486,36 @@ fun MengiCallApp(
                 preferences = prefs,
                 favoritesCount = favorites.size,
                 cloudUser = cloudUser,
+                hasPendingUpdate = hasPendingUpdate,
                 onDismiss = { showOptionsPopup = false },
                 onOpenFavorites = { viewModel.navigateTo(AppDestination.FAVORITES) },
                 onOpenAnalytics = { viewModel.navigateTo(AppDestination.ANALYTICS) },
                 onOpenBackupHub = { viewModel.navigateTo(AppDestination.BACKUP) },
+                onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
                 onOpenSettings = { viewModel.navigateTo(AppDestination.SETTINGS) },
                 onSelectSimMode = viewModel::setSimSelectionMode,
                 onToggleVibration = viewModel::setVibrationEnabled,
                 onToggleDarkMode = viewModel::setDarkMode
             )
 
-            // Unified One UI 8.5 Full-Screen Sub-Pages
+            // Unified Expressive Spring Full-Screen Sub-Pages
+            val subScreenEnter = slideInHorizontally(
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+            ) { it / 4 } + scaleIn(
+                initialScale = 0.96f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeIn(animationSpec = tween(200))
+            val subScreenExit = slideOutHorizontally(
+                animationSpec = tween(190)
+            ) { it / 5 } + scaleOut(
+                targetScale = 0.97f,
+                animationSpec = tween(190)
+            ) + fadeOut(animationSpec = tween(160))
+
             AnimatedVisibility(
                 visible = activeDestination == AppDestination.SETTINGS,
-                enter = slideInHorizontally { it / 3 } + fadeIn(),
-                exit = slideOutHorizontally { it / 3 } + fadeOut()
+                enter = subScreenEnter,
+                exit = subScreenExit
             ) {
                 OneUiSubScreenScaffold(
                     title = stringResource(R.string.settings_title),
@@ -473,8 +537,8 @@ fun MengiCallApp(
 
             AnimatedVisibility(
                 visible = activeDestination == AppDestination.BACKUP,
-                enter = slideInHorizontally { it / 3 } + fadeIn(),
-                exit = slideOutHorizontally { it / 3 } + fadeOut()
+                enter = subScreenEnter,
+                exit = subScreenExit
             ) {
                 OneUiSubScreenScaffold(
                     title = stringResource(R.string.backup_hub_title),
@@ -502,9 +566,36 @@ fun MengiCallApp(
             }
 
             AnimatedVisibility(
+                visible = activeDestination == AppDestination.UPDATES,
+                enter = subScreenEnter,
+                exit = subScreenExit
+            ) {
+                OneUiSubScreenScaffold(
+                    title = stringResource(R.string.app_updates_title),
+                    onBack = viewModel::navigateBackToMain
+                ) {
+                    AppUpdateScreenContent(
+                        updateState = updateState,
+                        autoUpdateEnabled = prefs.autoUpdateEnabled,
+                        effectiveRepo = effectiveGithubRepo,
+                        canInstallPackages = canInstallUpdates,
+                        onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
+                        onSaveGithubRepo = viewModel::saveGithubRepoAndCheck,
+                        onCheckNow = viewModel::checkForAppUpdatesNow,
+                        onInstallReleaseNow = viewModel::installReleaseNow,
+                        onRequestInstallPermission = {
+                            context.startActivity(
+                                GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
+                            )
+                        }
+                    )
+                }
+            }
+
+            AnimatedVisibility(
                 visible = activeDestination == AppDestination.FAVORITES,
-                enter = slideInHorizontally { it / 3 } + fadeIn(),
-                exit = slideOutHorizontally { it / 3 } + fadeOut()
+                enter = subScreenEnter,
+                exit = subScreenExit
             ) {
                 OneUiSubScreenScaffold(
                     title = stringResource(R.string.tab_favorites),
@@ -537,8 +628,10 @@ fun MengiCallApp(
             // Full-Screen Call History Analytics Dashboard
             AnimatedVisibility(
                 visible = activeDestination == AppDestination.ANALYTICS,
-                enter = slideInVertically { it / 4 } + fadeIn(),
-                exit = slideOutVertically { it / 4 } + fadeOut()
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                ) { it / 5 } + scaleIn(initialScale = 0.96f) + fadeIn(tween(200)),
+                exit = slideOutVertically(animationSpec = tween(190)) { it / 5 } + scaleOut(targetScale = 0.97f) + fadeOut(tween(160))
             ) {
                 BackHandler { viewModel.navigateBackToMain() }
                 CallAnalyticsDashboardScreen(
@@ -559,11 +652,14 @@ fun MengiCallApp(
                 )
             }
 
-            // 2-Second App Opening Animation Overlay (auto-skips if an incoming/active call is present)
+            // 2-Second App Opening Animation Overlay with smooth cinematic zoom-fade exit
             AnimatedVisibility(
                 visible = showLaunchSplash && activeCall == null,
                 enter = fadeIn(animationSpec = tween(durationMillis = 80)),
-                exit = slideOutVertically(animationSpec = tween(durationMillis = 260)) { -it },
+                exit = scaleOut(
+                    targetScale = 1.07f,
+                    animationSpec = tween(durationMillis = 300)
+                ) + fadeOut(animationSpec = tween(durationMillis = 280)),
                 modifier = Modifier.zIndex(45f)
             ) {
                 MengiLaunchSplashOverlay(
@@ -798,6 +894,7 @@ fun MengiCallApp(
 private fun MengiPremiumTopHeader(
     currentPage: Int,
     searchQuery: String,
+    isOptionsOpen: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onOpenOptions: () -> Unit
 ) {
@@ -808,6 +905,14 @@ private fun MengiPremiumTopHeader(
         1 -> stringResource(R.string.tab_recent)
         else -> stringResource(R.string.tab_contacts)
     }
+    val optionsIconRotation by animateFloatAsState(
+        targetValue = if (isOptionsOpen) 90f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "options_btn_rotation"
+    )
 
     Column(
         modifier = Modifier
@@ -821,22 +926,33 @@ private fun MengiPremiumTopHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = pageTitle,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                    letterSpacing = (-0.4).sp
-                ),
-                color = colorScheme.onBackground,
-                modifier = Modifier.padding(start = 4.dp)
-            )
+            AnimatedContent(
+                targetState = pageTitle,
+                transitionSpec = {
+                    (slideInVertically(
+                        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
+                    ) { it / 3 } + fadeIn(tween(180))) togetherWith
+                        (slideOutVertically(tween(140)) { -it / 3 } + fadeOut(tween(120)))
+                },
+                label = "header_page_title"
+            ) { animatedTitle ->
+                Text(
+                    text = animatedTitle,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        letterSpacing = (-0.4).sp
+                    ),
+                    color = colorScheme.onBackground,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
 
             Surface(
                 shape = OneUiSquircleShape,
                 color = colorScheme.surface,
-                shadowElevation = if (extendedColors.isDark) 0.dp else 2.dp,
-                border = BorderStroke(0.9.dp, extendedColors.cardBorder)
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, extendedColors.cardBorder)
             ) {
                 IconButton(
                     onClick = onOpenOptions,
@@ -848,7 +964,9 @@ private fun MengiPremiumTopHeader(
                         imageVector = Icons.Filled.MoreVert,
                         contentDescription = stringResource(R.string.cd_open_options),
                         tint = colorScheme.onSurface,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier
+                            .size(23.dp)
+                            .graphicsLayer { rotationZ = optionsIconRotation }
                     )
                 }
             }
@@ -862,8 +980,8 @@ private fun MengiPremiumTopHeader(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
                     color = colorScheme.surface,
-                    shadowElevation = if (extendedColors.isDark) 0.dp else 2.dp,
-                    border = BorderStroke(0.75.dp, extendedColors.cardBorder)
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(1.dp, extendedColors.cardBorder)
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
@@ -908,6 +1026,90 @@ private fun MengiPremiumTopHeader(
                             .testTag("global_search_bar")
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveAutoUpdateStatusStrip(
+    updateState: AppUpdateState,
+    onOpenUpdates: () -> Unit,
+    onAllowInstallPermission: () -> Unit
+) {
+    val label = when (updateState) {
+        is AppUpdateState.Downloading -> "Updating ${updateState.release.tagName} • ${updateState.progressPercent}%"
+        is AppUpdateState.Verifying -> "Verifying ${updateState.release.tagName}..."
+        is AppUpdateState.Installing -> "Installing ${updateState.release.tagName}..."
+        is AppUpdateState.PermissionRequired -> "Tap to allow auto-install (${updateState.release.tagName})"
+        is AppUpdateState.UpdateAvailable -> "New release ${updateState.release.tagName} available"
+        else -> null
+    } ?: return
+
+    val extendedColors = LocalMengiColors.current
+    val colorScheme = MaterialTheme.colorScheme
+    val accent = extendedColors.messageIconBlue
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable {
+                if (updateState is AppUpdateState.PermissionRequired) {
+                    onAllowInstallPermission()
+                } else {
+                    onOpenUpdates()
+                }
+            }
+            .testTag("live_auto_update_strip"),
+        shape = RoundedCornerShape(18.dp),
+        color = colorScheme.primaryContainer,
+        border = BorderStroke(1.dp, extendedColors.cardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.SystemUpdate,
+                    contentDescription = stringResource(R.string.app_updates_title),
+                    tint = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (updateState is AppUpdateState.Downloading) {
+                LinearProgressIndicator(
+                    progress = { (updateState.progressPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(99.dp)),
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.18f)
+                )
+            } else if (updateState is AppUpdateState.Verifying || updateState is AppUpdateState.Installing) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(99.dp)),
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.18f)
+                )
             }
         }
     }

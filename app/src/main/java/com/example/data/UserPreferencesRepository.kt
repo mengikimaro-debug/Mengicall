@@ -25,7 +25,9 @@ data class MengiPreferences(
     val popupStaysPopup: Boolean = true,
     val highQualityRecording: Boolean = true,
     val screenShieldEnabled: Boolean = false,
-    val simSelectionMode: SimSelectionMode = SimSelectionMode.ASK_EVERY_TIME
+    val simSelectionMode: SimSelectionMode = SimSelectionMode.ASK_EVERY_TIME,
+    val autoUpdateEnabled: Boolean = true,
+    val githubRepo: String = ""
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -41,6 +43,8 @@ class UserPreferencesRepository(private val context: Context) {
         val SCREEN_SHIELD_ENABLED = booleanPreferencesKey("screen_shield_opt_in_v2")
         val SIM_SELECTION_MODE = stringPreferencesKey("sim_selection_mode")
         val HIDDEN_CALL_LOG_KEYS = stringSetPreferencesKey("hidden_call_log_keys")
+        val AUTO_UPDATE_ENABLED = booleanPreferencesKey("auto_update_enabled")
+        val GITHUB_REPO = stringPreferencesKey("github_repo_slug")
     }
 
     val hiddenCallLogKeysFlow: Flow<Set<String>> = context.mengiPrefsDataStore.data.map { prefs ->
@@ -62,7 +66,9 @@ class UserPreferencesRepository(private val context: Context) {
             popupStaysPopup = prefs[Keys.POPUP_STAYS_POPUP] ?: true,
             highQualityRecording = prefs[Keys.HIGH_QUALITY_RECORDING] ?: true,
             screenShieldEnabled = prefs[Keys.SCREEN_SHIELD_ENABLED] ?: false,
-            simSelectionMode = simMode
+            simSelectionMode = simMode,
+            autoUpdateEnabled = prefs[Keys.AUTO_UPDATE_ENABLED] ?: true,
+            githubRepo = prefs[Keys.GITHUB_REPO] ?: ""
         )
     }
 
@@ -102,6 +108,14 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setSimSelectionMode(mode: SimSelectionMode) {
         context.mengiPrefsDataStore.edit { it[Keys.SIM_SELECTION_MODE] = mode.name }
+    }
+
+    suspend fun setAutoUpdateEnabled(enabled: Boolean) {
+        context.mengiPrefsDataStore.edit { it[Keys.AUTO_UPDATE_ENABLED] = enabled }
+    }
+
+    suspend fun setGithubRepo(repoSlug: String) {
+        context.mengiPrefsDataStore.edit { it[Keys.GITHUB_REPO] = repoSlug.trim() }
     }
 
     suspend fun restoreFromBackup(restored: MengiPreferences) {

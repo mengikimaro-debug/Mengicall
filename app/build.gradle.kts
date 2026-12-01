@@ -19,6 +19,14 @@ android {
     versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
     versionName = providers.gradleProperty("versionName").orNull?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
+    val githubRepo = providers.gradleProperty("githubRepo")
+      .orElse(providers.environmentVariable("GITHUB_REPOSITORY"))
+      .orElse("")
+      .get()
+      .trim()
+      .replace("\"", "")
+    buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

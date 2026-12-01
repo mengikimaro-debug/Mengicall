@@ -363,8 +363,8 @@ fun CallConversationPopupDialog(
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (whatsAppPresence.hasWhatsApp) Color(0xFF15803D)
-                                    else Color(0xFF0F766E)
+                                    if (whatsAppPresence.hasWhatsApp) Color(0xFF357350)
+                                    else Color(0xFF3B6D78)
                                 )
                                 .clickable {
                                     when {
@@ -650,7 +650,7 @@ fun CallConversationPopupDialog(
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF15803D),
+                            containerColor = Color(0xFF357350),
                             contentColor = Color.White
                         ),
                         modifier = Modifier
@@ -670,7 +670,7 @@ fun CallConversationPopupDialog(
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0F766E),
+                            containerColor = Color(0xFF3B6D78),
                             contentColor = Color.White
                         ),
                         modifier = Modifier

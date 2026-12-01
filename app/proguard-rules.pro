@@ -10,6 +10,7 @@
 -keep class com.example.MainActivity { *; }
 -keep class com.example.telecom.** { *; }
 -keep class com.example.core.MengiBootReceiver { *; }
+-keep class com.example.core.AppUpdateInstallReceiver { *; }
 
 # Keep Room database entities, DAOs, and backup models
 -keep class com.example.data.** { *; }

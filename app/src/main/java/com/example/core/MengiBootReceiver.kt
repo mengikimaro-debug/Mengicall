@@ -17,6 +17,9 @@ class MengiBootReceiver : BroadcastReceiver() {
         ) {
             try {
                 CallNotificationManager.ensureChannels(context.applicationContext)
+                if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    GitHubAppUpdater.cleanupCachedApks(context.applicationContext)
+                }
             } catch (_: Throwable) {
                 // Safe no-op if device is still in direct boot before credential unlock
             }

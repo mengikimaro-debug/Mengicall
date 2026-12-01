@@ -61,21 +61,21 @@ val LocalMengiColors = staticCompositionLocalOf {
 
 private val MengiDarkColorScheme = darkColorScheme(
     primary = PhoneBlueDark,
-    onPrimary = Color.White,
+    onPrimary = Color(0xFFF6F8FB),
     primaryContainer = PhoneBlueContainerDark,
-    onPrimaryContainer = Color(0xFF9AC8FF),
+    onPrimaryContainer = Color(0xFFDCE9F7),
     secondary = CyanPulse,
-    onSecondary = Color(0xFF042233),
+    onSecondary = Color(0xFFF6F8FB),
     secondaryContainer = CyanDeep,
-    onSecondaryContainer = CyanPulse,
+    onSecondaryContainer = Color(0xFFD5EBEF),
     tertiary = AmberGold,
-    onTertiary = Color(0xFF3A2600),
+    onTertiary = Color(0xFF1A140A),
     tertiaryContainer = AmberDeep,
-    onTertiaryContainer = AmberGold,
+    onTertiaryContainer = Color(0xFFF3DFC0),
     error = CrimsonAlert,
-    onError = Color.White,
+    onError = Color(0xFFF6F8FB),
     errorContainer = CrimsonDeep,
-    onErrorContainer = CrimsonAlert,
+    onErrorContainer = Color(0xFFF2D8B8),
     background = ObsidianVoid,
     onBackground = FrostText,
     surface = ObsidianSurface,
@@ -83,26 +83,26 @@ private val MengiDarkColorScheme = darkColorScheme(
     surfaceVariant = ObsidianCard,
     onSurfaceVariant = SlateSecondary,
     outline = ObsidianBorder,
-    outlineVariant = Color(0xFF23262E)
+    outlineVariant = Color(0xFF2B323E)
 )
 
 private val MengiLightColorScheme = lightColorScheme(
     primary = PhoneBlueLight,
-    onPrimary = Color.White,
+    onPrimary = Color(0xFFF8FAFC),
     primaryContainer = PhoneBlueContainerLight,
-    onPrimaryContainer = Color(0xFF004C9E),
+    onPrimaryContainer = Color(0xFF1A324B),
     secondary = CyanLightSecondary,
-    onSecondary = Color.White,
+    onSecondary = Color(0xFFF8FAFC),
     secondaryContainer = CyanLightContainer,
-    onSecondaryContainer = Color(0xFF064E77),
+    onSecondaryContainer = Color(0xFF1A3A42),
     tertiary = AmberLightAccent,
-    onTertiary = Color.White,
+    onTertiary = Color(0xFFF8FAFC),
     tertiaryContainer = AmberLightContainer,
-    onTertiaryContainer = Color(0xFF7A4400),
+    onTertiaryContainer = Color(0xFF473110),
     error = CrimsonLightError,
-    onError = Color.White,
+    onError = Color(0xFFF8FAFC),
     errorContainer = CrimsonLightContainer,
-    onErrorContainer = Color(0xFF991B1B),
+    onErrorContainer = Color(0xFF4A2E0E),
     background = AlabasterBg,
     onBackground = InkPrimary,
     surface = AlabasterSurface,
@@ -113,7 +113,7 @@ private val MengiLightColorScheme = lightColorScheme(
     outlineVariant = AlabasterElevated
 )
 
-// Samsung One UI 8.5 Signature Super-Rounded Geometry
+// Clean Matte Rounded Geometry
 private val MengiShapes = Shapes(
     small = RoundedCornerShape(16.dp),
     medium = RoundedCornerShape(22.dp),

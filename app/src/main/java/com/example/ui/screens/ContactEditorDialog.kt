@@ -88,11 +88,8 @@ fun ContactEditorDialog(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(30.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 22.dp,
-            border = BorderStroke(
-                1.dp,
-                Brush.linearGradient(listOf(extendedColors.glassSpecular, extendedColors.cardBorder))
-            )
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
         ) {
             Column(
                 modifier = Modifier

@@ -7,10 +7,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.AndroidAuthorityManager
 import com.example.core.AndroidAuthoritySnapshot
+import com.example.core.AppUpdateState
 import com.example.core.BackupCryptoEngine
 import com.example.core.CallAudioRecorder
 import com.example.core.CallNotificationManager
 import com.example.core.CryptoManager
+import com.example.core.GitHubAppUpdater
+import com.example.core.GitHubReleaseInfo
 import com.example.core.HapticVibrationManager
 import com.example.data.BlockedNumberItem
 import com.example.data.CallDirection
@@ -65,7 +68,8 @@ enum class AppDestination {
     SETTINGS,
     BACKUP,
     ANALYTICS,
-    FAVORITES
+    FAVORITES,
+    UPDATES
 }
 
 /**
@@ -157,6 +161,11 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _activeDestination = MutableStateFlow(AppDestination.MAIN)
     val activeDestination: StateFlow<AppDestination> = _activeDestination.asStateFlow()
+
+    val updateState: StateFlow<AppUpdateState> = GitHubAppUpdater.state
+
+    private val _canInstallUpdates = MutableStateFlow(GitHubAppUpdater.canRequestPackageInstalls(appContext))
+    val canInstallUpdates: StateFlow<Boolean> = _canInstallUpdates.asStateFlow()
 
     // Live ticker for 3-hour auto-block countdown UI updates
     private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
@@ -493,6 +502,25 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
 
         registerSystemObservers()
         refreshDeviceData()
+
+        // Automatic GitHub Releases update watcher: checks shortly after launch and every 15 minutes,
+        // automatically downloading, verifying SHA-256, and launching Android PackageInstaller.
+        viewModelScope.launch {
+            delay(4_000L)
+            while (isActive) {
+                val snapshot = prefsRepo.getSnapshot()
+                val repo = GitHubAppUpdater.resolveEffectiveRepo(snapshot.githubRepo)
+                if (snapshot.autoUpdateEnabled && repo.isNotBlank()) {
+                    GitHubAppUpdater.checkAndAutoInstallIfAvailable(
+                        context = appContext,
+                        repoSlug = repo,
+                        autoDownloadAndInstall = true,
+                        silentIfUnconfigured = true
+                    )
+                }
+                delay(15 * 60 * 1000L)
+            }
+        }
     }
 
     private fun registerSystemObservers() {
@@ -517,6 +545,7 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         _isDefaultDialer.value = CallSessionController.isDefaultDialer(appContext)
         _isCallScreeningActive.value = CallSessionController.isCallScreeningHeld(appContext)
         _authoritySnapshot.value = AndroidAuthorityManager.inspectAuthority(appContext)
+        _canInstallUpdates.value = GitHubAppUpdater.canRequestPackageInstalls(appContext)
         _simLines.value = DeviceTelecomSync.getSimLines(appContext)
         registerSystemObservers()
         viewModelScope.launch {
@@ -854,6 +883,73 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     fun setSimSelectionMode(mode: SimSelectionMode) {
         HapticVibrationManager.vibrateTabSlide(appContext)
         viewModelScope.launch { prefsRepo.setSimSelectionMode(mode) }
+    }
+
+    // --- Automatic GitHub Releases Update System ---
+
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch {
+            prefsRepo.setAutoUpdateEnabled(enabled)
+            if (enabled) {
+                val repo = GitHubAppUpdater.resolveEffectiveRepo(preferences.value.githubRepo)
+                if (repo.isNotBlank()) {
+                    GitHubAppUpdater.checkAndAutoInstallIfAvailable(
+                        context = appContext,
+                        repoSlug = repo,
+                        autoDownloadAndInstall = true,
+                        silentIfUnconfigured = false
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveGithubRepoAndCheck(rawRepo: String) {
+        val normalized = GitHubAppUpdater.normalizeRepoSlug(rawRepo)
+        if (normalized.isEmpty()) {
+            showStatus("Enter a valid GitHub repository (owner/repo)")
+            return
+        }
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch {
+            prefsRepo.setGithubRepo(normalized)
+            showStatus("Saved $normalized — checking latest release...")
+            GitHubAppUpdater.checkAndAutoInstallIfAvailable(
+                context = appContext,
+                repoSlug = normalized,
+                autoDownloadAndInstall = preferences.value.autoUpdateEnabled,
+                silentIfUnconfigured = false
+            )
+        }
+    }
+
+    fun checkForAppUpdatesNow() {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch {
+            val prefsSnapshot = prefsRepo.getSnapshot()
+            val repo = GitHubAppUpdater.resolveEffectiveRepo(prefsSnapshot.githubRepo)
+            GitHubAppUpdater.checkAndAutoInstallIfAvailable(
+                context = appContext,
+                repoSlug = repo,
+                autoDownloadAndInstall = prefsSnapshot.autoUpdateEnabled,
+                silentIfUnconfigured = false
+            )
+        }
+    }
+
+    fun installReleaseNow(release: GitHubReleaseInfo) {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch {
+            GitHubAppUpdater.downloadVerifyAndInstall(appContext, release)
+        }
+    }
+
+    fun resumePendingUpdateInstallIfReady() {
+        _canInstallUpdates.value = GitHubAppUpdater.canRequestPackageInstalls(appContext)
+        viewModelScope.launch {
+            GitHubAppUpdater.resumeInstallIfPermissionGranted(appContext)
+        }
     }
 
     // --- Backup & Restore (Cloud, Local File, Share, Recovery Code) ---

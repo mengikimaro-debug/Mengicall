@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         CallSessionController.setAppInForeground(this, true)
         viewModel.refreshDeviceData()
+        viewModel.resumePendingUpdateInstallIfReady()
     }
 
     override fun onStop() {

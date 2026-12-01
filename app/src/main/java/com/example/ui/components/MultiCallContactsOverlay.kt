@@ -97,7 +97,7 @@ fun MultiCallParticipantsPanel(
     val isDark = extendedColors.isDark
     val accentGreen = if (isDark) CallGreenDark else CallGreenLight
     val accentRed = if (isDark) CrimsonAlert else CrimsonLightError
-    val accentAmber = if (isDark) Color(0xFFD97706) else AmberLightAccent
+    val accentAmber = extendedColors.favorite
 
     Surface(
         modifier = modifier.testTag("multicall_participants_panel"),

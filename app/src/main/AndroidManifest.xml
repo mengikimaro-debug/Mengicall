@@ -29,6 +29,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Play-compliant package visibility for default Messaging, Calling & Share apps -->
     <queries>
@@ -152,6 +153,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Android PackageInstaller Session Result Receiver for Automatic GitHub Release Updates -->
+        <receiver
+            android:name=".core.AppUpdateInstallReceiver"
+            android:exported="false" />
 
         <!-- Secure FileProvider for Sharing Encrypted .mengibak Backups Anywhere -->
         <provider

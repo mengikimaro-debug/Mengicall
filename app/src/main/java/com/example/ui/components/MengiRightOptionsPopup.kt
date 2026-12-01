@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -95,10 +96,12 @@ fun MengiRightOptionsPopup(
     preferences: MengiPreferences,
     favoritesCount: Int,
     cloudUser: CloudUser?,
+    hasPendingUpdate: Boolean = false,
     onDismiss: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenBackupHub: () -> Unit,
+    onOpenUpdates: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectSimMode: (SimSelectionMode) -> Unit,
     onToggleVibration: (Boolean) -> Unit,
@@ -146,20 +149,20 @@ fun MengiRightOptionsPopup(
             )
         }
 
-        // Right-side floating One UI 8.5 Pop View Card
+        // Right-side floating One UI 8.5 Pop View Card with expressive spring reveal
         AnimatedVisibility(
             visible = visible,
             enter = scaleIn(
-                initialScale = 0.86f,
-                transformOrigin = TransformOrigin(1f, 0f),
+                initialScale = 0.82f,
+                transformOrigin = TransformOrigin(0.96f, 0f),
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMediumLow
                 )
-            ) + fadeIn(animationSpec = tween(150)),
+            ) + fadeIn(animationSpec = tween(160)),
             exit = scaleOut(
-                targetScale = 0.88f,
-                transformOrigin = TransformOrigin(1f, 0f),
+                targetScale = 0.86f,
+                transformOrigin = TransformOrigin(0.96f, 0f),
                 animationSpec = tween(140)
             ) + fadeOut(animationSpec = tween(130)),
             modifier = Modifier
@@ -190,7 +193,7 @@ fun MengiRightOptionsPopup(
                 shape = RoundedCornerShape(28.dp),
                 color = colorScheme.surface,
                 tonalElevation = 0.dp,
-                shadowElevation = if (extendedColors.isDark) 20.dp else 14.dp,
+                shadowElevation = 4.dp,
                 border = BorderStroke(1.dp, extendedColors.cardBorder)
             ) {
                 Column(
@@ -404,6 +407,19 @@ fun MengiRightOptionsPopup(
                         }
 
                         PopViewOptionRow(
+                            icon = Icons.Filled.SystemUpdate,
+                            title = stringResource(R.string.app_updates_title),
+                            accentColor = if (hasPendingUpdate) extendedColors.incomingAccent else colorScheme.primary,
+                            badge = if (hasPendingUpdate) "New" else null,
+                            testTag = "opt_app_updates",
+                            onClick = {
+                                expandSimPicker = false
+                                onDismiss()
+                                onOpenUpdates()
+                            }
+                        )
+
+                        PopViewOptionRow(
                             icon = Icons.Filled.Settings,
                             title = stringResource(R.string.settings_title),
                             accentColor = colorScheme.onSurface,
@@ -434,7 +450,7 @@ private fun PopViewActiveMiniChip(
     Surface(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .nextGenPressScale(pressedScale = 0.94f, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surface,
@@ -483,7 +499,7 @@ private fun PopViewSimChip(
     Surface(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .nextGenPressScale(pressedScale = 0.94f, onClick = onClick)
             .testTag("opt_sim_minimized_chip"),
         shape = RoundedCornerShape(14.dp),
         color = if (expanded) colorScheme.primaryContainer else colorScheme.surface,
@@ -625,7 +641,7 @@ private fun PopViewOptionRow(
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .nextGenPressScale(pressedScale = 0.965f, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(18.dp),
         color = colorScheme.surfaceVariant,

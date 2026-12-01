@@ -183,9 +183,9 @@ private fun RecentFilterPill(
             .testTag(tag),
         shape = RoundedCornerShape(22.dp),
         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        shadowElevation = if (!selected && !extendedColors.isDark) 1.5.dp else 0.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
-            width = 0.75.dp,
+            width = 0.9.dp,
             color = if (selected) MaterialTheme.colorScheme.primary else extendedColors.cardBorder
         )
     ) {
@@ -313,8 +313,8 @@ private fun CallConversationRowCard(
                     if (whatsAppPresence.hasAny) {
                         MiniThreadStatBadge(
                             text = if (whatsAppPresence.hasWhatsAppBusiness && !whatsAppPresence.hasWhatsApp) "WA Biz" else "WA",
-                            bgColor = if (extendedColors.isDark) Color(0xFF133824) else Color(0xFFD8F5E3),
-                            textColor = if (extendedColors.isDark) Color(0xFF4ADE80) else Color(0xFF126E37)
+                            bgColor = if (extendedColors.isDark) Color(0xFF1A2E23) else Color(0xFFDCECE3),
+                            textColor = if (extendedColors.isDark) Color(0xFF9AC9AD) else Color(0xFF285C3F)
                         )
                     }
                 }
@@ -367,7 +367,7 @@ private fun CallConversationRowCard(
                             .align(Alignment.TopEnd)
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF16A34A))
+                            .background(extendedColors.incomingAccent)
                     )
                 }
             }

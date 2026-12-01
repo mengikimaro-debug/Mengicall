@@ -35,6 +35,8 @@ jobs:
   build-and-release:
     name: Build Signed APK & AAB
     runs-on: ubuntu-latest
+    env:
+      GRADLE_OPTS: "-Djava.awt.headless=true"
 
     steps:
       - name: Checkout repository
@@ -167,9 +169,14 @@ jobs:
       - name: Build signed Release APK & Play Store AAB
         shell: bash
         run: |
+          # Use KSP 2.3.6 on CI to eliminate KSP 2.3.5 AWT-EventQueue-0 NPE (google/ksp#2763)
+          sed -i 's/googleDevtoolsKsp = "2.3.5"/googleDevtoolsKsp = "2.3.6"/' gradle/libs.versions.toml
+
           gradle :app:assembleRelease :app:bundleRelease \
+            -Djava.awt.headless=true \
             -PversionName="${{ steps.version.outputs.version_name }}" \
             -PversionCode="${{ steps.version.outputs.version_code }}" \
+            -PgithubRepo="${{ github.repository }}" \
             --stacktrace \
             --no-daemon
 
