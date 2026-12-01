@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <!-- Firebase/Google Sign-In web OAuth client ID.
+         Replace this only if the Google OAuth client configured for this app changes. -->
+    <string name="default_web_client_id" translatable="false"></string>
+</resources>
