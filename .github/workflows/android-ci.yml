@@ -19,7 +19,7 @@ jobs:
     name: Build Debug APK & Run Unit Tests
     runs-on: ubuntu-latest
     env:
-      GRADLE_OPTS: "-Djava.awt.headless=true"
+      GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true"
 
     steps:
       - name: Checkout repository
@@ -64,9 +64,16 @@ jobs:
 
       - name: Assemble Debug APK & Run Unit Tests
         run: |
-          # Use KSP 2.3.6 on CI to eliminate KSP 2.3.5 AWT-EventQueue-0 NPE (google/ksp#2763)
-          sed -i 's/googleDevtoolsKsp = "2.3.5"/googleDevtoolsKsp = "2.3.6"/' gradle/libs.versions.toml
-          gradle :app:assembleDebug :app:testDebugUnitTest -Djava.awt.headless=true --stacktrace --no-daemon
+          set -euo pipefail
+          # Use KSP 2.3.12 on CI for AGP 9 + Kotlin 2.4 + headless CI stability
+          sed -i 's/googleDevtoolsKsp = "2.3.5"/googleDevtoolsKsp = "2.3.12"/' gradle/libs.versions.toml
+          gradle :app:assembleDebug :app:testDebugUnitTest \
+            -Djava.awt.headless=true \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+            --no-configuration-cache \
+            --max-workers=2 \
+            --stacktrace \
+            --no-daemon
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

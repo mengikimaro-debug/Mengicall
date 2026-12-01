@@ -1,4 +1,4 @@
-name: Android Release Build & Publish
+name: Android Release APK Build & Publish
 
 on:
   push:
@@ -19,7 +19,7 @@ on:
         default: ""
         type: string
       create_github_release:
-        description: "Publish APK & AAB to GitHub Releases"
+        description: "Publish Release APK to GitHub Releases"
         required: false
         default: true
         type: boolean
@@ -33,10 +33,10 @@ concurrency:
 
 jobs:
   build-and-release:
-    name: Build Signed APK & AAB
+    name: Build Signed Release APK
     runs-on: ubuntu-latest
     env:
-      GRADLE_OPTS: "-Djava.awt.headless=true"
+      GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true"
 
     steps:
       - name: Checkout repository
@@ -163,57 +163,55 @@ jobs:
             echo "STORE_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
             echo "signing_mode=auto-generated" >> "$GITHUB_OUTPUT"
-            echo "::warning::GitHub Secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not set. Built with an auto-generated release keystore so the release succeeds. Add those secrets in Repository Settings for permanent Play Store signing."
+            echo "::warning::GitHub Secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not set. Built with an auto-generated release keystore so the release APK succeeds. Add those secrets in Repository Settings for permanent update signing."
           fi
 
-      - name: Build signed Release APK & Play Store AAB
+      - name: Build signed Release APK
         shell: bash
         run: |
-          # Use KSP 2.3.6 on CI to eliminate KSP 2.3.5 AWT-EventQueue-0 NPE (google/ksp#2763)
-          sed -i 's/googleDevtoolsKsp = "2.3.5"/googleDevtoolsKsp = "2.3.6"/' gradle/libs.versions.toml
+          set -euo pipefail
+          # Use KSP 2.3.12 on CI for AGP 9 + Kotlin 2.4 + headless CI stability
+          sed -i 's/googleDevtoolsKsp = "2.3.5"/googleDevtoolsKsp = "2.3.12"/' gradle/libs.versions.toml
 
-          gradle :app:assembleRelease :app:bundleRelease \
+          gradle :app:assembleRelease \
             -Djava.awt.headless=true \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
             -PversionName="${{ steps.version.outputs.version_name }}" \
             -PversionCode="${{ steps.version.outputs.version_code }}" \
             -PgithubRepo="${{ github.repository }}" \
+            --no-configuration-cache \
+            --max-workers=2 \
             --stacktrace \
             --no-daemon
 
-      - name: Collect release assets and generate SHA-256 checksums
+      - name: Collect Release APK and generate SHA-256 checksum
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-assets
 
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
 
           if [ ! -f "$APK_SRC" ]; then
             echo "ERROR: Release APK not found at $APK_SRC"
             exit 1
           fi
-          if [ ! -f "$AAB_SRC" ]; then
-            echo "ERROR: Release AAB not found at $AAB_SRC"
-            exit 1
-          fi
 
           TAG="${{ steps.version.outputs.tag_name }}"
           cp "$APK_SRC" "release-assets/MengiCall-${TAG}-release.apk"
-          cp "$AAB_SRC" "release-assets/MengiCall-${TAG}-release.aab"
 
           (
             cd release-assets
-            sha256sum "MengiCall-${TAG}-release.apk" "MengiCall-${TAG}-release.aab" > SHA256SUMS.txt
+            sha256sum "MengiCall-${TAG}-release.apk" > SHA256SUMS.txt
           )
 
           ls -lh release-assets/
           cat release-assets/SHA256SUMS.txt
 
-      - name: Upload Release Artifacts to Workflow Run
+      - name: Upload Release APK Artifact to Workflow Run
         uses: actions/upload-artifact@v4
         with:
-          name: MengiCall-${{ steps.version.outputs.tag_name }}-release
+          name: MengiCall-${{ steps.version.outputs.tag_name }}-release-apk
           path: release-assets/*
           retention-days: 30
           if-no-files-found: error
@@ -230,17 +228,16 @@ jobs:
             echo ""
             echo "### Included Release Files"
             echo "- \`MengiCall-${TAG}-release.apk\` — Ready to install directly on Android devices (Android 7.0+ / API 24+)."
-            echo "- \`MengiCall-${TAG}-release.aab\` — Android App Bundle ready for Google Play Console."
-            echo "- \`SHA256SUMS.txt\` — SHA-256 verification checksums."
+            echo "- \`SHA256SUMS.txt\` — SHA-256 verification checksum for automatic in-app updates."
             echo ""
             if [ "$SIGNING_MODE" = "production" ]; then
-              echo "> Signed with the repository's configured production upload keystore."
+              echo "> Signed with the repository's configured production keystore."
             else
-              echo "> Signed with an automatically generated CI keystore. To sign future updates with a permanent Google Play upload key, configure \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions** (see \`README.md\`)."
+              echo "> Signed with an automatically generated CI keystore. To allow seamless in-app auto-updates across future releases, configure \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions** (see \`README.md\`)."
             fi
           } > release-notes.md
 
-      - name: Publish Release Assets to GitHub Releases
+      - name: Publish Release APK to GitHub Releases
         if: >-
           github.event_name == 'push' ||
           github.event_name == 'release' ||
@@ -253,7 +250,6 @@ jobs:
           generate_release_notes: true
           files: |
             release-assets/MengiCall-${{ steps.version.outputs.tag_name }}-release.apk
-            release-assets/MengiCall-${{ steps.version.outputs.tag_name }}-release.aab
             release-assets/SHA256SUMS.txt
           fail_on_unmatched_files: true
         env:
