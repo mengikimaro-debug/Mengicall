@@ -1,0 +1,139 @@
+package com.example
+
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.core.CallNotificationManager
+import com.example.telecom.CallSessionController
+import com.example.ui.MengiCallApp
+import com.example.ui.MengiCallViewModel
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MengiCallViewModel by viewModels()
+
+    private var initialDialNumber by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // Ensure FLAG_SECURE is cleared at startup so normal displays and streaming emulators render visibly
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        configureLockscreenVisibility(keepScreenOn = CallSessionController.session.value != null)
+        CallNotificationManager.ensureChannels(this)
+        handleIncomingIntent(intent)
+
+        // Sync system bar appearance & privacy shield with user preferences
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.preferences.collect { prefs ->
+                    applyPrivacyScreenShield(prefs.screenShieldEnabled)
+                    val barStyle = if (prefs.isDarkMode) {
+                        androidx.activity.SystemBarStyle.dark(0xFF121417.toInt())
+                    } else {
+                        androidx.activity.SystemBarStyle.light(
+                            0xFFF3F1EC.toInt(),
+                            0xFF121417.toInt()
+                        )
+                    }
+                    enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                }
+            }
+        }
+
+        // Keep screen awake & above lockscreen automatically whenever a call session is active
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                CallSessionController.session.collect { session ->
+                    configureLockscreenVisibility(keepScreenOn = session != null)
+                }
+            }
+        }
+
+        setContent {
+            MengiCallApp(
+                viewModel = viewModel,
+                initialDialNumber = initialDialNumber
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        CallSessionController.setAppInForeground(this, true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CallSessionController.setAppInForeground(this, true)
+        viewModel.refreshDeviceData()
+    }
+
+    override fun onStop() {
+        CallSessionController.setAppInForeground(this, false)
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_OPEN_CALL_POPUP, false)) {
+            configureLockscreenVisibility(keepScreenOn = true)
+            CallSessionController.setAppInForeground(this, true)
+            CallSessionController.expandToFullScreen(this)
+        }
+        val data = intent.data
+        if (data?.scheme == "tel") {
+            val number = data.schemeSpecificPart.orEmpty().trim()
+            if (number.isNotBlank()) {
+                initialDialNumber = number
+            }
+        }
+    }
+
+    private fun applyPrivacyScreenShield(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun configureLockscreenVisibility(keepScreenOn: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+        if (keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_CALL_POPUP = "extra_open_call_popup"
+    }
+}

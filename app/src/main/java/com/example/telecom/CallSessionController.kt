@@ -1,0 +1,1399 @@
+package com.example.telecom
+
+import android.Manifest
+import android.app.KeyguardManager
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import android.telecom.VideoProfile
+import androidx.core.content.ContextCompat
+import com.example.core.CallAudioRecorder
+import com.example.core.CallNotificationManager
+import com.example.core.HapticVibrationManager
+import com.example.data.CallDirection
+import com.example.data.MengiDatabase
+import com.example.data.MengiRepository
+import com.example.data.UserPreferencesRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+enum class CallPhase {
+    INCOMING,
+    DIALING,
+    ACTIVE,
+    HOLDING,
+    ENDED
+}
+
+enum class CallDisplayMode {
+    POPUP,
+    FULLSCREEN
+}
+
+data class CallParticipantItem(
+    val id: String,
+    val displayName: String,
+    val phoneNumber: String,
+    val phase: CallPhase,
+    val isInConference: Boolean = false
+)
+
+data class ActiveCallSession(
+    val callerName: String,
+    val phoneNumber: String,
+    val phase: CallPhase,
+    val displayMode: CallDisplayMode,
+    val simSlotLabel: String = "Line 1",
+    val isMuted: Boolean = false,
+    val isSpeakerOn: Boolean = false,
+    val isRingerSilenced: Boolean = false,
+    val isLockScreenIncoming: Boolean = false,
+    val isRecording: Boolean = false,
+    val elapsedSeconds: Long = 0L,
+    val isRealTelecomCall: Boolean = false,
+    val isTestPreview: Boolean = false,
+    val isOutgoing: Boolean = false,
+    val wasRecorded: Boolean = false,
+    val participants: List<CallParticipantItem> = emptyList(),
+    val isConferenceActive: Boolean = false,
+    val canMergeCalls: Boolean = false,
+    val canSwapCalls: Boolean = false
+)
+
+/**
+ * Central reactive call session controller bridging Android's InCallService,
+ * Dual-SIM TelecomManager routing, CallNotificationManager, CallAudioRecorder, and HapticVibrationManager.
+ * USSD / MMI codes are routed directly to Android's native Telecom/Telephony OS system.
+ */
+object CallSessionController {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _session = MutableStateFlow<ActiveCallSession?>(null)
+    val session: StateFlow<ActiveCallSession?> = _session.asStateFlow()
+
+    private val _callHistoryRevision = MutableStateFlow(0L)
+    val callHistoryRevision: StateFlow<Long> = _callHistoryRevision.asStateFlow()
+
+    fun isUssdCode(input: String): Boolean {
+        val t = input.trim()
+        return t.length >= 3 && (t.startsWith("*") || t.startsWith("#")) && t.endsWith("#")
+    }
+
+    @Volatile
+    private var activeTelecomCall: Call? = null
+
+    private val telecomCalls = CopyOnWriteArrayList<Call>()
+    private val resolvedNamesByPhone = ConcurrentHashMap<String, String>()
+    private val callDirectionsById = ConcurrentHashMap<String, CallDirection>()
+    private val callSimSlotsById = ConcurrentHashMap<String, Int>()
+    private val callWasConnectedById = ConcurrentHashMap<String, Boolean>()
+
+    @Volatile
+    private var pendingOutgoingSimSlot: Int = 0
+
+    @Volatile
+    private var pendingOutgoingNumber: String = ""
+
+    @Volatile
+    private var boundInCallService: MengiInCallService? = null
+
+    @Volatile
+    private var isAppInForeground: Boolean = false
+
+    @Volatile
+    private var incomingWakeLock: PowerManager.WakeLock? = null
+
+    @Volatile
+    private var audioRecorder: CallAudioRecorder? = null
+
+    private var timerJob: Job? = null
+
+    fun attachInCallService(service: MengiInCallService?) {
+        boundInCallService = service
+    }
+
+    /**
+     * Synchronizes call notification state with MainActivity visibility.
+     * - When Full-Screen call UI is visible in foreground: uses quiet FGS indicator.
+     * - Whenever a call is in POPUP mode (foreground or background): Android System CallStyle handles it natively.
+     */
+    fun setAppInForeground(context: Context, inForeground: Boolean) {
+        val appContext = context.applicationContext
+        isAppInForeground = inForeground
+        if (inForeground) {
+            releaseIncomingWakeLock()
+            // If an incoming call is ringing while the device is locked, enforce FULLSCREEN mode
+            if (isDeviceLockedOrScreenOff(appContext)) {
+                _session.update { cur ->
+                    if (cur != null && cur.phase == CallPhase.INCOMING) {
+                        cur.copy(
+                            displayMode = CallDisplayMode.FULLSCREEN,
+                            isLockScreenIncoming = true
+                        )
+                    } else {
+                        cur
+                    }
+                }
+            }
+        }
+        val current = _session.value ?: return
+        syncSingleCallNotification(
+            appContext = appContext,
+            session = current,
+            useFullScreenIntent = false
+        )
+    }
+
+    fun onSystemCallAudioStateChanged(isMuted: Boolean, isSpeakerOn: Boolean) {
+        _session.update { current ->
+            current?.copy(isMuted = isMuted, isSpeakerOn = isSpeakerOn)
+        }
+    }
+
+    private fun isScreenInteractive(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm == null || pm.isInteractive
+    }
+
+    private fun isDeviceLockedOrScreenOff(context: Context): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val screenOff = !isScreenInteractive(context)
+        val locked = km?.isKeyguardLocked == true
+        return screenOff || locked
+    }
+
+    @Suppress("DEPRECATION")
+    private fun acquireIncomingWakeLock(context: Context) {
+        releaseIncomingWakeLock()
+        try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val wl = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                    PowerManager.ON_AFTER_RELEASE,
+                "MengiCall:IncomingCallWake"
+            )
+            wl.setReferenceCounted(false)
+            wl.acquire(15_000L)
+            incomingWakeLock = wl
+        } catch (_: Throwable) {
+            // WakeLock optional if OS restricts; showWhenLocked/turnScreenOn still wakes Activity
+        }
+    }
+
+    private fun releaseIncomingWakeLock() {
+        try {
+            incomingWakeLock?.let { wl ->
+                if (wl.isHeld) wl.release()
+            }
+        } catch (_: Throwable) {
+            // Ignore
+        } finally {
+            incomingWakeLock = null
+        }
+    }
+
+    @Suppress("MissingPermission")
+    private fun resolveSimLabelForHandle(context: Context, handle: PhoneAccountHandle?): String {
+        if (handle == null) return "Line 1"
+        return try {
+            val hasPhoneState = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_PHONE_STATE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPhoneState) return "Line 1"
+            val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                ?: return "Line 1"
+            val accounts = telecomManager.callCapablePhoneAccounts
+            val index = accounts.indexOfFirst { it == handle }
+            if (index >= 0) "Line ${index + 1}" else "Line 1"
+        } catch (_: Throwable) {
+            "Line 1"
+        }
+    }
+
+    /**
+     * Android System Call Coordinator:
+     * - All POPUP calls run natively under Android System ([NotificationCompat.CallStyle]) whether
+     *   MengiCall is in the foreground or background.
+     * - FULLSCREEN calls visible inside MengiCall keep a quiet FGS notification so no duplicate heads-up appears.
+     */
+    private fun syncSingleCallNotification(
+        appContext: Context,
+        session: ActiveCallSession,
+        useFullScreenIntent: Boolean
+    ) {
+        val fullScreenUiVisible = isAppInForeground &&
+            isScreenInteractive(appContext) &&
+            session.displayMode == CallDisplayMode.FULLSCREEN &&
+            !useFullScreenIntent
+
+        if (!session.isRealTelecomCall) {
+            if (fullScreenUiVisible) {
+                CallNotificationManager.dismissCallNotification(appContext)
+            } else if (session.phase == CallPhase.INCOMING) {
+                CallNotificationManager.showIncomingCallPopupNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    simSlotLabel = session.simSlotLabel,
+                    useFullScreenIntent = useFullScreenIntent
+                )
+            } else {
+                CallNotificationManager.showActiveCallPopupNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    isMuted = session.isMuted,
+                    isSpeakerOn = session.isSpeakerOn,
+                    simSlotLabel = session.simSlotLabel
+                )
+            }
+            return
+        }
+
+        // Real Android Telecom call: keep MengiInCallService promoted as Foreground phoneCall service
+        // using NOTIFICATION_ID_CALL. POPUP mode always renders via native Android System CallStyle.
+        val notification = when {
+            fullScreenUiVisible -> {
+                val statusText = when (session.phase) {
+                    CallPhase.INCOMING -> "Incoming call • ${session.simSlotLabel}"
+                    CallPhase.DIALING -> "Dialing • ${session.simSlotLabel}"
+                    CallPhase.HOLDING -> "Call on hold • ${session.simSlotLabel}"
+                    CallPhase.ACTIVE -> "Ongoing call • ${session.simSlotLabel}"
+                    CallPhase.ENDED -> "Call ended"
+                }
+                CallNotificationManager.buildSilentInAppCallNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    statusLabel = statusText
+                )
+            }
+            session.phase == CallPhase.INCOMING -> {
+                CallNotificationManager.buildIncomingCallNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    simSlotLabel = session.simSlotLabel,
+                    useFullScreenIntent = useFullScreenIntent
+                )
+            }
+            else -> {
+                CallNotificationManager.buildActiveCallNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    isMuted = session.isMuted,
+                    isSpeakerOn = session.isSpeakerOn,
+                    simSlotLabel = session.simSlotLabel
+                )
+            }
+        }
+
+        val service = boundInCallService
+        if (service != null) {
+            service.promoteOrUpdateForeground(notification)
+        } else {
+            if (fullScreenUiVisible) {
+                CallNotificationManager.showSilentInAppCallNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    statusLabel = "Active call • ${session.simSlotLabel}"
+                )
+            } else if (session.phase == CallPhase.INCOMING) {
+                CallNotificationManager.showIncomingCallPopupNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    simSlotLabel = session.simSlotLabel,
+                    useFullScreenIntent = useFullScreenIntent
+                )
+            } else {
+                CallNotificationManager.showActiveCallPopupNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    isMuted = session.isMuted,
+                    isSpeakerOn = session.isSpeakerOn,
+                    simSlotLabel = session.simSlotLabel
+                )
+            }
+        }
+    }
+
+    private fun callId(call: Call): String = System.identityHashCode(call).toString()
+
+    private fun extractNumber(call: Call): String =
+        call.details?.handle?.schemeSpecificPart.orEmpty().ifBlank { "Unknown Number" }
+
+    private fun isConferenceParent(call: Call): Boolean {
+        val props = call.details?.callProperties ?: 0
+        return (props and Call.Details.PROPERTY_CONFERENCE) != 0 || call.children.isNotEmpty()
+    }
+
+    private fun rebuildTelecomMultiCallState(appContext: Context) {
+        val liveCalls = telecomCalls.filter {
+            val st = it.details?.state ?: Call.STATE_DISCONNECTED
+            st != Call.STATE_DISCONNECTED && st != Call.STATE_DISCONNECTING
+        }
+        if (liveCalls.isEmpty()) return
+
+        // Top-level calls (exclude conference children which are grouped under their conference parent)
+        val childIds = liveCalls.flatMap { it.children }.map { callId(it) }.toSet()
+        val topLevelCalls = liveCalls.filterNot { childIds.contains(callId(it)) }
+
+        val primary = topLevelCalls.firstOrNull { mapTelecomState(it.details.state) == CallPhase.INCOMING }
+            ?: topLevelCalls.firstOrNull { mapTelecomState(it.details.state) == CallPhase.DIALING }
+            ?: topLevelCalls.firstOrNull { mapTelecomState(it.details.state) == CallPhase.ACTIVE }
+            ?: topLevelCalls.firstOrNull()
+            ?: liveCalls.first()
+
+        activeTelecomCall = primary
+
+        val conferenceParent = topLevelCalls.firstOrNull { isConferenceParent(it) }
+        val isConf = conferenceParent != null
+
+        val participantList = mutableListOf<CallParticipantItem>()
+        if (conferenceParent != null && conferenceParent.children.isNotEmpty()) {
+            conferenceParent.children.forEach { child ->
+                val num = extractNumber(child)
+                participantList.add(
+                    CallParticipantItem(
+                        id = callId(child),
+                        displayName = resolvedNamesByPhone[num] ?: num,
+                        phoneNumber = num,
+                        phase = mapTelecomState(child.details.state),
+                        isInConference = true
+                    )
+                )
+            }
+            topLevelCalls.filter { it != conferenceParent }.forEach { other ->
+                val num = extractNumber(other)
+                participantList.add(
+                    CallParticipantItem(
+                        id = callId(other),
+                        displayName = resolvedNamesByPhone[num] ?: num,
+                        phoneNumber = num,
+                        phase = mapTelecomState(other.details.state),
+                        isInConference = false
+                    )
+                )
+            }
+        } else {
+            topLevelCalls.forEach { c ->
+                val num = extractNumber(c)
+                participantList.add(
+                    CallParticipantItem(
+                        id = callId(c),
+                        displayName = resolvedNamesByPhone[num] ?: num,
+                        phoneNumber = num,
+                        phase = mapTelecomState(c.details.state),
+                        isInConference = isConferenceParent(c)
+                    )
+                )
+            }
+        }
+
+        val hasActive = topLevelCalls.any { mapTelecomState(it.details.state) == CallPhase.ACTIVE }
+        val hasHolding = topLevelCalls.any { mapTelecomState(it.details.state) == CallPhase.HOLDING }
+        val canSwap = topLevelCalls.size >= 2 && hasActive && hasHolding
+        val canMerge = topLevelCalls.size >= 2 || topLevelCalls.any {
+            it.conferenceableCalls.isNotEmpty() ||
+                it.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)
+        }
+
+        val primaryNum = extractNumber(primary)
+        val primaryName = if (isConf && participantList.size >= 2) {
+            "Conference Call (${participantList.size})"
+        } else {
+            resolvedNamesByPhone[primaryNum] ?: primaryNum
+        }
+        val primaryPhase = mapTelecomState(primary.details.state)
+
+        _session.update { cur ->
+            cur?.copy(
+                callerName = primaryName,
+                phoneNumber = if (isConf) "${participantList.size} connected callers" else primaryNum,
+                phase = primaryPhase,
+                participants = participantList,
+                isConferenceActive = isConf,
+                canMergeCalls = canMerge && !(isConf && topLevelCalls.size == 1),
+                canSwapCalls = canSwap
+            )
+        }
+        _session.value?.let { updated ->
+            syncSingleCallNotification(
+                appContext = appContext,
+                session = updated,
+                useFullScreenIntent = false
+            )
+        }
+    }
+
+    fun onSystemConferenceChanged(context: Context) {
+        rebuildTelecomMultiCallState(context.applicationContext)
+    }
+
+    fun onSystemCallAdded(context: Context, call: Call) {
+        if (!telecomCalls.contains(call)) {
+            telecomCalls.add(call)
+        }
+        val isAdditionalCall = telecomCalls.size > 1 && _session.value != null
+        activeTelecomCall = call
+        val number = extractNumber(call)
+        val cid = callId(call)
+        val appContext = context.applicationContext
+        val initialPhase = mapTelecomState(call.details.state)
+        val isIncoming = initialPhase == CallPhase.INCOMING
+        val resolvedDirection = if (isIncoming) CallDirection.INCOMING else CallDirection.OUTGOING
+        callDirectionsById[cid] = resolvedDirection
+        callWasConnectedById[cid] = (initialPhase == CallPhase.ACTIVE)
+
+        val simLabelFromHandle = resolveSimLabelForHandle(appContext, call.details?.accountHandle)
+        val resolvedSimSlot = if (!isIncoming && com.example.core.CryptoManager.normalizePhone(pendingOutgoingNumber) == com.example.core.CryptoManager.normalizePhone(number)) {
+            pendingOutgoingSimSlot
+        } else if (simLabelFromHandle.contains("2")) 1 else 0
+        callSimSlotsById[cid] = resolvedSimSlot
+        val simLabel = if (resolvedSimSlot == 1) "Line 2" else "Line 1"
+
+        val lockedOrOff = isDeviceLockedOrScreenOff(appContext)
+        // Lockscreen or screen-off incoming calls ALWAYS launch directly in FULLSCREEN mode with Slide-to-Answer
+        val initialMode = when {
+            !isIncoming -> CallDisplayMode.FULLSCREEN
+            lockedOrOff -> CallDisplayMode.FULLSCREEN
+            else -> CallDisplayMode.POPUP
+        }
+
+        if (isAdditionalCall) {
+            // Second/multi-call added while already in a call: keep session active & show both callers
+            rebuildTelecomMultiCallState(appContext)
+            if (isIncoming) {
+                HapticVibrationManager.startIncomingCallVibration(appContext)
+            }
+        } else {
+            // Publish call session synchronously (0ms delay) so incoming/outgoing calls appear immediately
+            val initialParticipant = CallParticipantItem(
+                id = cid,
+                displayName = resolvedNamesByPhone[number] ?: number,
+                phoneNumber = number,
+                phase = initialPhase,
+                isInConference = isConferenceParent(call)
+            )
+            val initialSession = ActiveCallSession(
+                callerName = resolvedNamesByPhone[number] ?: number,
+                phoneNumber = number,
+                phase = initialPhase,
+                displayMode = initialMode,
+                simSlotLabel = simLabel,
+                isLockScreenIncoming = isIncoming && lockedOrOff,
+                isRealTelecomCall = true,
+                isTestPreview = false,
+                isOutgoing = !isIncoming,
+                participants = listOf(initialParticipant)
+            )
+            _session.value = initialSession
+
+            if (isIncoming) {
+                HapticVibrationManager.startIncomingCallVibration(appContext)
+                if (lockedOrOff) {
+                    // Screen is locked/off -> wake screen & surface single lockscreen call screen
+                    acquireIncomingWakeLock(appContext)
+                    syncSingleCallNotification(
+                        appContext = appContext,
+                        session = initialSession,
+                        useFullScreenIntent = true
+                    )
+                    surfaceIncomingCallScreenNow(appContext)
+                } else {
+                    // In-app -> silent FGS; Background unlocked -> single native CallStyle heads-up popup
+                    syncSingleCallNotification(
+                        appContext = appContext,
+                        session = initialSession,
+                        useFullScreenIntent = false
+                    )
+                }
+            } else {
+                syncSingleCallNotification(
+                    appContext = appContext,
+                    session = initialSession,
+                    useFullScreenIntent = false
+                )
+                if (initialPhase == CallPhase.ACTIVE) {
+                    startCallTimer()
+                }
+            }
+        }
+
+        // Resolve encrypted contact name asynchronously and update in-place (never re-triggering a 2nd popup)
+        scope.launch {
+            val repo = MengiRepository(MengiDatabase.getInstance(appContext))
+            val resolvedName = repo.findContactNameByPhone(number) ?: number
+            resolvedNamesByPhone[number] = resolvedName
+            if (resolvedName != number) {
+                if (telecomCalls.isNotEmpty()) {
+                    rebuildTelecomMultiCallState(appContext)
+                } else {
+                    var updatedSession: ActiveCallSession? = null
+                    _session.update { cur ->
+                        if (cur != null && cur.phoneNumber == number) {
+                            cur.copy(callerName = resolvedName).also { updatedSession = it }
+                        } else {
+                            cur
+                        }
+                    }
+                    updatedSession?.let { updated ->
+                        syncSingleCallNotification(
+                            appContext = appContext,
+                            session = updated,
+                            useFullScreenIntent = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun surfaceIncomingCallScreenNow(appContext: Context) {
+        try {
+            val intent = Intent(appContext, com.example.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                putExtra(com.example.MainActivity.EXTRA_OPEN_CALL_POPUP, true)
+            }
+            appContext.startActivity(intent)
+        } catch (_: Throwable) {
+            // FullScreenIntent notification still guarantees wake-up when background starts are restricted
+        }
+    }
+
+    private fun resolveFinalDirection(call: Call?, snapshot: ActiveCallSession?): CallDirection {
+        if (call != null) {
+            val cid = callId(call)
+            val initialDir = callDirectionsById[cid]
+            val wasConnected = callWasConnectedById[cid] == true
+            return when (initialDir) {
+                CallDirection.OUTGOING -> CallDirection.OUTGOING
+                CallDirection.INCOMING -> if (wasConnected) CallDirection.INCOMING else CallDirection.MISSED
+                else -> if (snapshot?.isOutgoing == true) CallDirection.OUTGOING
+                else if (snapshot?.phase == CallPhase.INCOMING) CallDirection.MISSED
+                else CallDirection.INCOMING
+            }
+        }
+        return when {
+            snapshot == null -> CallDirection.INCOMING
+            snapshot.isOutgoing -> CallDirection.OUTGOING
+            snapshot.phase == CallPhase.INCOMING && snapshot.elapsedSeconds == 0L -> CallDirection.MISSED
+            else -> CallDirection.INCOMING
+        }
+    }
+
+    fun onSystemCallStateChanged(context: Context, call: Call, state: Int) {
+        if (!telecomCalls.contains(call)) return
+        val appContext = context.applicationContext
+        val cid = callId(call)
+        val mappedPhase = mapTelecomState(state)
+
+        if (mappedPhase == CallPhase.ACTIVE) {
+            callWasConnectedById[cid] = true
+        }
+
+        if (mappedPhase == CallPhase.ENDED) {
+            val finalDirection = resolveFinalDirection(call, _session.value)
+            callDirectionsById.remove(cid)
+            callSimSlotsById.remove(cid)
+            callWasConnectedById.remove(cid)
+            telecomCalls.remove(call)
+            if (telecomCalls.isEmpty()) {
+                activeTelecomCall = null
+                finalizeCallSession(appContext, finalDirection)
+            } else {
+                // Keep remaining multi-call participant(s) alive and unhold if needed
+                rebuildTelecomMultiCallState(appContext)
+            }
+            return
+        }
+
+        rebuildTelecomMultiCallState(appContext)
+
+        if (mappedPhase == CallPhase.ACTIVE) {
+            HapticVibrationManager.stopVibration(appContext)
+            releaseIncomingWakeLock()
+            startCallTimer()
+        }
+    }
+
+    fun onSystemCallRemoved(context: Context, call: Call) {
+        val cid = callId(call)
+        val finalDirection = resolveFinalDirection(call, _session.value)
+        callDirectionsById.remove(cid)
+        callSimSlotsById.remove(cid)
+        callWasConnectedById.remove(cid)
+        telecomCalls.remove(call)
+        val appContext = context.applicationContext
+        if (telecomCalls.isEmpty()) {
+            activeTelecomCall = null
+            if (_session.value != null) {
+                finalizeCallSession(appContext, finalDirection)
+            }
+        } else {
+            rebuildTelecomMultiCallState(appContext)
+        }
+    }
+
+    @Suppress("MissingPermission")
+    private fun resolvePhoneAccountHandleForSlot(context: Context, simSlot: Int): PhoneAccountHandle? {
+        return try {
+            val hasPhoneState = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_PHONE_STATE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPhoneState) return null
+            val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return null
+            val accounts = telecomManager.callCapablePhoneAccounts
+            if (simSlot in accounts.indices) accounts[simSlot] else accounts.firstOrNull()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Places a real outgoing phone call or USSD top-up dial on the selected SIM line (0 = Line 1, 1 = Line 2).
+     */
+    fun placeOutgoingCall(
+        context: Context,
+        phoneNumber: String,
+        callerName: String = "",
+        simSlot: Int = 0
+    ): Boolean {
+        val cleaned = phoneNumber.trim()
+        if (cleaned.isBlank()) return false
+        val appContext = context.applicationContext
+        HapticVibrationManager.vibrateDialKey(appContext)
+        val isUssd = isUssdCode(cleaned)
+        if (!isUssd) {
+            pendingOutgoingSimSlot = simSlot
+            pendingOutgoingNumber = cleaned
+            if (callerName.isNotBlank()) {
+                resolvedNamesByPhone[cleaned] = callerName
+            }
+
+            val defaultDialer = isDefaultDialer(appContext)
+            val hasReadCallLog = com.example.data.DeviceTelecomSync.hasReadCallLogPermission(appContext)
+            if (!defaultDialer && !hasReadCallLog) {
+                scope.launch(Dispatchers.IO) {
+                    val repo = MengiRepository(MengiDatabase.getInstance(appContext))
+                    repo.logCall(
+                        callerName = callerName,
+                        phoneNumber = cleaned,
+                        direction = CallDirection.OUTGOING,
+                        durationSec = 0L,
+                        simSlot = simSlot
+                    )
+                    _callHistoryRevision.value = _callHistoryRevision.value + 1L
+                }
+            }
+        }
+
+        val hasCallPermission = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val phoneAccountHandle = resolvePhoneAccountHandleForSlot(appContext, simSlot)
+
+        return try {
+            val uri = Uri.fromParts("tel", cleaned, null)
+            if (hasCallPermission) {
+                val telecomManager = appContext.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                if (telecomManager != null && isDefaultDialer(appContext)) {
+                    val extras = Bundle().apply {
+                        if (phoneAccountHandle != null) {
+                            putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccountHandle)
+                        }
+                    }
+                    telecomManager.placeCall(uri, extras)
+                } else {
+                    val callIntent = Intent(Intent.ACTION_CALL, uri).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        if (phoneAccountHandle != null) {
+                            putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccountHandle)
+                        }
+                        // Dual-SIM OEM slot hint extras for wide Android device compatibility
+                        putExtra("com.android.phone.extra.slot", simSlot)
+                        putExtra("simSlot", simSlot)
+                        putExtra("slot", simSlot)
+                    }
+                    appContext.startActivity(callIntent)
+                }
+            } else {
+                val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    if (phoneAccountHandle != null) {
+                        putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccountHandle)
+                    }
+                }
+                appContext.startActivity(dialIntent)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Triggers an interactive local Pop-up Call verification session.
+     * Shows STRICTLY ONE single Call Pop-up card (never posting a duplicate heads-up banner).
+     */
+    fun triggerInteractivePopupTest(
+        context: Context,
+        callerName: String,
+        phoneNumber: String,
+        simSlotLabel: String = "Line 1"
+    ) {
+        val appContext = context.applicationContext
+        val initialParticipant = CallParticipantItem(
+            id = "preview_1",
+            displayName = callerName,
+            phoneNumber = phoneNumber,
+            phase = CallPhase.INCOMING,
+            isInConference = false
+        )
+        val previewSession = ActiveCallSession(
+            callerName = callerName,
+            phoneNumber = phoneNumber,
+            phase = CallPhase.INCOMING,
+            displayMode = CallDisplayMode.POPUP,
+            simSlotLabel = simSlotLabel,
+            isRealTelecomCall = false,
+            isTestPreview = true,
+            participants = listOf(initialParticipant)
+        )
+        _session.value = previewSession
+        HapticVibrationManager.startIncomingCallVibration(appContext)
+        // Strictly cancel any duplicate system heads-up banner while app is open
+        syncSingleCallNotification(
+            appContext = appContext,
+            session = previewSession,
+            useFullScreenIntent = false
+        )
+    }
+
+    @Suppress("MissingPermission")
+    fun silenceRinger(context: Context) {
+        val appContext = context.applicationContext
+        HapticVibrationManager.stopVibration(appContext)
+        try {
+            val telecomManager = appContext.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isDefaultDialer(appContext)) {
+                @Suppress("DEPRECATION")
+                telecomManager?.silenceRinger()
+            }
+        } catch (_: Throwable) {
+            // Safe fallback: vibration already stopped
+        }
+        _session.update { it?.copy(isRingerSilenced = true) }
+    }
+
+    fun answerCall(context: Context, keepPopupIfPopup: Boolean = true) {
+        val appContext = context.applicationContext
+        val current = _session.value ?: return
+        HapticVibrationManager.vibrateCallAnswered(appContext)
+        releaseIncomingWakeLock()
+
+        activeTelecomCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
+
+        scope.launch {
+            val prefs = UserPreferencesRepository(appContext).getSnapshot()
+            val nextMode = if (current.displayMode == CallDisplayMode.POPUP && keepPopupIfPopup && prefs.popupStaysPopup) {
+                CallDisplayMode.POPUP
+            } else if (current.displayMode == CallDisplayMode.POPUP && keepPopupIfPopup) {
+                CallDisplayMode.FULLSCREEN
+            } else {
+                current.displayMode
+            }
+
+            _session.update { session ->
+                session?.copy(
+                    phase = CallPhase.ACTIVE,
+                    displayMode = nextMode,
+                    isRingerSilenced = false
+                )
+            }
+            startCallTimer()
+            val updated = _session.value
+            if (updated != null) {
+                if (nextMode == CallDisplayMode.FULLSCREEN && !isAppInForeground) {
+                    surfaceIncomingCallScreenNow(appContext)
+                }
+                syncSingleCallNotification(
+                    appContext = appContext,
+                    session = updated,
+                    useFullScreenIntent = false
+                )
+            }
+        }
+    }
+
+    fun endOrRejectCall(context: Context) {
+        val appContext = context.applicationContext
+        val current = _session.value
+        val activeCallRef = activeTelecomCall
+        val callsSnapshot = telecomCalls.toList()
+        if (callsSnapshot.isNotEmpty()) {
+            callsSnapshot.forEach { call ->
+                try {
+                    if (mapTelecomState(call.details.state) == CallPhase.INCOMING) {
+                        call.reject(false, null)
+                    } else {
+                        call.disconnect()
+                    }
+                } catch (_: Throwable) {
+                    // Ignore already-disconnected call
+                }
+            }
+        } else {
+            val call = activeTelecomCall
+            if (call != null) {
+                if (current?.phase == CallPhase.INCOMING) {
+                    call.reject(false, null)
+                } else {
+                    call.disconnect()
+                }
+            }
+        }
+        val direction = resolveFinalDirection(activeCallRef, current)
+        finalizeCallSession(appContext, direction)
+    }
+
+    /**
+     * Multi-Call: places current call on hold and dials another number to connect into a conference/multi-call.
+     */
+    fun addCallToConference(
+        context: Context,
+        phoneNumber: String,
+        callerName: String = "",
+        simSlot: Int = 0
+    ) {
+        val cleaned = phoneNumber.trim()
+        if (cleaned.isBlank()) return
+        val appContext = context.applicationContext
+        val current = _session.value ?: return
+        val display = callerName.ifBlank { cleaned }
+        HapticVibrationManager.vibrateDialKey(appContext)
+
+        if (current.isRealTelecomCall && telecomCalls.isNotEmpty()) {
+            // Put currently active real Telecom call on hold, then place the additional outgoing call
+            val activeLeg = telecomCalls.firstOrNull { mapTelecomState(it.details.state) == CallPhase.ACTIVE }
+                ?: activeTelecomCall
+            try {
+                activeLeg?.hold()
+            } catch (_: Throwable) {
+                // Carrier may auto-hold when placing second call
+            }
+            resolvedNamesByPhone[cleaned] = display
+            placeOutgoingCall(
+                context = appContext,
+                phoneNumber = cleaned,
+                callerName = display,
+                simSlot = simSlot
+            )
+            return
+        }
+
+        // Interactive local multi-call preview so user can test Add Call -> Swap -> Merge immediately
+        val existingParticipants = current.participants.ifEmpty {
+            listOf(
+                CallParticipantItem(
+                    id = "preview_primary",
+                    displayName = current.callerName,
+                    phoneNumber = current.phoneNumber,
+                    phase = CallPhase.ACTIVE
+                )
+            )
+        }.map { it.copy(phase = CallPhase.HOLDING, isInConference = false) }
+
+        val newLeg = CallParticipantItem(
+            id = "preview_${System.currentTimeMillis()}",
+            displayName = display,
+            phoneNumber = cleaned,
+            phase = CallPhase.ACTIVE,
+            isInConference = false
+        )
+        val updatedParticipants = existingParticipants + newLeg
+
+        _session.update {
+            it?.copy(
+                callerName = display,
+                phoneNumber = cleaned,
+                phase = CallPhase.ACTIVE,
+                participants = updatedParticipants,
+                isConferenceActive = false,
+                canMergeCalls = updatedParticipants.size >= 2,
+                canSwapCalls = updatedParticipants.size >= 2
+            )
+        }
+        startCallTimer()
+    }
+
+    /**
+     * Multi-Call: swaps between the currently active call and a held call.
+     */
+    fun swapCalls(context: Context) {
+        val appContext = context.applicationContext
+        val current = _session.value ?: return
+        HapticVibrationManager.vibrateTabSlide(appContext)
+
+        if (current.isRealTelecomCall && telecomCalls.size >= 2) {
+            val activeLeg = telecomCalls.firstOrNull { mapTelecomState(it.details.state) == CallPhase.ACTIVE }
+            val heldCall = telecomCalls.firstOrNull { mapTelecomState(it.details.state) == CallPhase.HOLDING }
+            if (heldCall != null) {
+                try {
+                    heldCall.unhold()
+                } catch (_: Throwable) {
+                    try {
+                        activeLeg?.hold()
+                    } catch (_: Throwable) {
+                        // Ignore
+                    }
+                }
+            } else if (activeLeg != null) {
+                try {
+                    activeLeg.hold()
+                } catch (_: Throwable) {
+                    // Ignore
+                }
+            }
+            rebuildTelecomMultiCallState(appContext)
+            return
+        }
+
+        // Local preview swap
+        val list = current.participants
+        if (list.size < 2) return
+        val swapped = list.map { p ->
+            when (p.phase) {
+                CallPhase.ACTIVE -> p.copy(phase = CallPhase.HOLDING)
+                CallPhase.HOLDING -> p.copy(phase = CallPhase.ACTIVE)
+                else -> p
+            }
+        }
+        val activeNow = swapped.firstOrNull { it.phase == CallPhase.ACTIVE } ?: swapped.first()
+        _session.update {
+            it?.copy(
+                callerName = activeNow.displayName,
+                phoneNumber = activeNow.phoneNumber,
+                phase = CallPhase.ACTIVE,
+                participants = swapped,
+                canSwapCalls = true,
+                canMergeCalls = true
+            )
+        }
+    }
+
+    /**
+     * Multi-Call: merges active and held calls into a single multi-party Conference Call.
+     */
+    fun mergeCalls(context: Context) {
+        val appContext = context.applicationContext
+        val current = _session.value ?: return
+        HapticVibrationManager.vibrateCallAnswered(appContext)
+
+        if (current.isRealTelecomCall && telecomCalls.isNotEmpty()) {
+            val topLevel = telecomCalls.filter {
+                val st = it.details?.state ?: Call.STATE_DISCONNECTED
+                st != Call.STATE_DISCONNECTED && st != Call.STATE_DISCONNECTING
+            }
+            val primary = activeTelecomCall ?: topLevel.firstOrNull()
+            if (primary != null) {
+                try {
+                    val confTarget = primary.conferenceableCalls.firstOrNull()
+                    when {
+                        confTarget != null -> primary.conference(confTarget)
+                        primary.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE) -> primary.mergeConference()
+                        topLevel.size >= 2 -> {
+                            val secondary = topLevel.firstOrNull { it != primary }
+                            if (secondary != null) primary.conference(secondary)
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Carrier rejected or already merging
+                }
+            }
+            rebuildTelecomMultiCallState(appContext)
+            return
+        }
+
+        // Local preview merge into conference
+        if (current.participants.size < 2) return
+        val merged = current.participants.map {
+            it.copy(phase = CallPhase.ACTIVE, isInConference = true)
+        }
+        _session.update {
+            it?.copy(
+                callerName = "Conference Call (${merged.size})",
+                phoneNumber = "${merged.size} connected callers",
+                phase = CallPhase.ACTIVE,
+                participants = merged,
+                isConferenceActive = true,
+                canMergeCalls = false,
+                canSwapCalls = false
+            )
+        }
+    }
+
+    /**
+     * Multi-Call: disconnects a single caller leg while keeping other connected participants on the call.
+     */
+    fun disconnectParticipant(context: Context, participantId: String) {
+        val appContext = context.applicationContext
+        val current = _session.value ?: return
+        HapticVibrationManager.vibrateDialKey(appContext)
+
+        if (current.isRealTelecomCall && telecomCalls.isNotEmpty()) {
+            val allCallsAndChildren = telecomCalls + telecomCalls.flatMap { it.children }
+            val match = allCallsAndChildren.firstOrNull { callId(it) == participantId }
+            if (match != null) {
+                try {
+                    match.disconnect()
+                } catch (_: Throwable) {
+                    // Ignore
+                }
+            }
+            return
+        }
+
+        val remaining = current.participants.filterNot { it.id == participantId }
+        if (remaining.isEmpty()) {
+            finalizeCallSession(appContext, CallDirection.INCOMING)
+        } else if (remaining.size == 1) {
+            val sole = remaining.first().copy(phase = CallPhase.ACTIVE, isInConference = false)
+            _session.update {
+                it?.copy(
+                    callerName = sole.displayName,
+                    phoneNumber = sole.phoneNumber,
+                    phase = CallPhase.ACTIVE,
+                    participants = listOf(sole),
+                    isConferenceActive = false,
+                    canMergeCalls = false,
+                    canSwapCalls = false
+                )
+            }
+        } else {
+            val updated = if (current.isConferenceActive) {
+                remaining.map { it.copy(phase = CallPhase.ACTIVE, isInConference = true) }
+            } else {
+                remaining
+            }
+            val primary = updated.firstOrNull { it.phase == CallPhase.ACTIVE } ?: updated.first()
+            _session.update {
+                it?.copy(
+                    callerName = if (current.isConferenceActive) "Conference Call (${updated.size})" else primary.displayName,
+                    phoneNumber = if (current.isConferenceActive) "${updated.size} connected callers" else primary.phoneNumber,
+                    participants = updated,
+                    canMergeCalls = !current.isConferenceActive && updated.size >= 2,
+                    canSwapCalls = !current.isConferenceActive && updated.any { p -> p.phase == CallPhase.HOLDING }
+                )
+            }
+        }
+    }
+
+    fun toggleMute(context: Context) {
+        val appContext = context.applicationContext
+        HapticVibrationManager.vibrateDialKey(appContext)
+        val nextMuted = !(_session.value?.isMuted ?: false)
+        boundInCallService?.setMuted(nextMuted)
+        try {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            am?.isMicrophoneMute = nextMuted
+        } catch (_: Throwable) {
+            // Ignore
+        }
+        _session.update { it?.copy(isMuted = nextMuted) }
+        val cur = _session.value
+        if (cur != null && cur.phase == CallPhase.ACTIVE) {
+            syncSingleCallNotification(
+                appContext = appContext,
+                session = cur,
+                useFullScreenIntent = false
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun toggleSpeaker(context: Context) {
+        val appContext = context.applicationContext
+        HapticVibrationManager.vibrateDialKey(appContext)
+        val nextSpeaker = !(_session.value?.isSpeakerOn ?: false)
+        val route = if (nextSpeaker) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE
+        boundInCallService?.setAudioRoute(route)
+        try {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            am?.isSpeakerphoneOn = nextSpeaker
+        } catch (_: Throwable) {
+            // Ignore
+        }
+        _session.update { it?.copy(isSpeakerOn = nextSpeaker) }
+        val cur = _session.value
+        if (cur != null && cur.phase == CallPhase.ACTIVE) {
+            syncSingleCallNotification(
+                appContext = appContext,
+                session = cur,
+                useFullScreenIntent = false
+            )
+        }
+    }
+
+    fun toggleHold(context: Context) {
+        val appContext = context.applicationContext
+        HapticVibrationManager.vibrateDialKey(appContext)
+        val cur = _session.value ?: return
+        val nextPhase = if (cur.phase == CallPhase.HOLDING) {
+            activeTelecomCall?.unhold()
+            CallPhase.ACTIVE
+        } else {
+            activeTelecomCall?.hold()
+            CallPhase.HOLDING
+        }
+        _session.update { it?.copy(phase = nextPhase) }
+        _session.value?.let { updated ->
+            syncSingleCallNotification(
+                appContext = appContext,
+                session = updated,
+                useFullScreenIntent = false
+            )
+        }
+    }
+
+    fun toggleRecording(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val cur = _session.value ?: return false
+        HapticVibrationManager.vibrateDialKey(appContext)
+        val recorder = audioRecorder ?: CallAudioRecorder(appContext).also { audioRecorder = it }
+
+        if (cur.isRecording) {
+            val result = recorder.stopRecording()
+            _session.update { it?.copy(isRecording = false) }
+            if (result != null) {
+                scope.launch(Dispatchers.IO) {
+                    val repo = MengiRepository(MengiDatabase.getInstance(appContext))
+                    repo.saveRecording(
+                        callerName = cur.callerName,
+                        phoneNumber = cur.phoneNumber,
+                        filePath = result.filePath,
+                        durationSec = result.durationSec,
+                        fileSizeBytes = result.fileSizeBytes
+                    )
+                }
+            }
+            return true
+        } else {
+            if (!recorder.hasRecordPermission()) return false
+            val started = recorder.startRecording(cur.callerName, highQuality = true)
+            if (started) {
+                _session.update { it?.copy(isRecording = true, wasRecorded = true) }
+            }
+            return started
+        }
+    }
+
+    fun sendDtmfTone(digit: Char) {
+        activeTelecomCall?.playDtmfTone(digit)
+        scope.launch {
+            delay(150L)
+            activeTelecomCall?.stopDtmfTone()
+        }
+    }
+
+    fun expandToFullScreen(context: Context) {
+        val appContext = context.applicationContext
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        _session.update { it?.copy(displayMode = CallDisplayMode.FULLSCREEN) }
+        _session.value?.let { updated ->
+            syncSingleCallNotification(
+                appContext = appContext,
+                session = updated,
+                useFullScreenIntent = false
+            )
+        }
+    }
+
+    fun minimizeToPopup(context: Context) {
+        val appContext = context.applicationContext
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        _session.update { it?.copy(displayMode = CallDisplayMode.POPUP) }
+        _session.value?.let { updated ->
+            syncSingleCallNotification(
+                appContext = appContext,
+                session = updated,
+                useFullScreenIntent = false
+            )
+        }
+    }
+
+    private fun finalizeCallSession(context: Context, fallbackDirection: CallDirection) {
+        val snapshot = _session.value ?: return
+        _session.value = null
+        timerJob?.cancel()
+        timerJob = null
+        telecomCalls.clear()
+        callDirectionsById.clear()
+        callSimSlotsById.clear()
+        callWasConnectedById.clear()
+        activeTelecomCall = null
+        releaseIncomingWakeLock()
+
+        HapticVibrationManager.vibrateCallEnded(context)
+        boundInCallService?.demoteForeground()
+        CallNotificationManager.dismissCallNotification(context)
+
+        val rec = audioRecorder?.stopRecording()
+        val hasDeviceCallLogAccess = com.example.data.DeviceTelecomSync.hasReadCallLogPermission(context)
+        val shouldPersistLocalCallLog = !snapshot.isRealTelecomCall ||
+            snapshot.wasRecorded ||
+            rec != null ||
+            !hasDeviceCallLogAccess
+
+        scope.launch(Dispatchers.IO) {
+            val repo = MengiRepository(MengiDatabase.getInstance(context))
+            if (rec != null) {
+                repo.saveRecording(
+                    callerName = snapshot.callerName,
+                    phoneNumber = snapshot.phoneNumber,
+                    filePath = rec.filePath,
+                    durationSec = rec.durationSec,
+                    fileSizeBytes = rec.fileSizeBytes
+                )
+            }
+            if (shouldPersistLocalCallLog) {
+                val resolvedSimSlot = if (snapshot.simSlotLabel.contains("2")) 1 else 0
+                repo.logCall(
+                    callerName = snapshot.callerName,
+                    phoneNumber = snapshot.phoneNumber,
+                    direction = fallbackDirection,
+                    durationSec = snapshot.elapsedSeconds,
+                    wasRecorded = snapshot.wasRecorded || rec != null,
+                    simSlot = resolvedSimSlot
+                )
+            }
+            _callHistoryRevision.value = _callHistoryRevision.value + 1L
+            delay(750L)
+            _callHistoryRevision.value = _callHistoryRevision.value + 1L
+            delay(1200L)
+            _callHistoryRevision.value = _callHistoryRevision.value + 1L
+        }
+    }
+
+    private fun startCallTimer() {
+        timerJob?.cancel()
+        timerJob = scope.launch {
+            while (isActive) {
+                delay(1000L)
+                _session.update { current ->
+                    if (current != null && current.phase == CallPhase.ACTIVE) {
+                        current.copy(elapsedSeconds = current.elapsedSeconds + 1L)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+    }
+
+    private fun mapTelecomState(state: Int): CallPhase = when (state) {
+        Call.STATE_RINGING -> CallPhase.INCOMING
+        Call.STATE_DIALING, Call.STATE_CONNECTING -> CallPhase.DIALING
+        Call.STATE_ACTIVE -> CallPhase.ACTIVE
+        Call.STATE_HOLDING -> CallPhase.HOLDING
+        Call.STATE_DISCONNECTED, Call.STATE_DISCONNECTING -> CallPhase.ENDED
+        else -> CallPhase.ACTIVE
+    }
+
+    fun isDefaultDialer(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+            } else {
+                val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                telecom?.defaultDialerPackage == context.packageName
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isCallScreeningHeld(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                roleManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun createDefaultDialerRequestIntent(context: Context): Intent? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                    roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
+                } else {
+                    null
+                }
+            } else {
+                Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
+                    putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun createCallScreeningRequestIntent(context: Context): Intent? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                    roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}

@@ -1,0 +1,79 @@
+{
+  "entities": {
+    "CloudVaultBackup": {
+      "title": "CloudVaultBackup",
+      "description": "End-to-end AES-256-GCM encrypted MengiCall vault snapshot stored privately per authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this encrypted backup."
+        },
+        "label": {
+          "type": "string",
+          "description": "User-facing label for this backup snapshot."
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Device model label that produced the backup."
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "PBKDF2 + AES-256-GCM encrypted backup bundle (MENGICALL_BK1:...)."
+        },
+        "contactCount": {
+          "type": "integer",
+          "description": "Number of contacts stored in this backup."
+        },
+        "blockedCount": {
+          "type": "integer",
+          "description": "Number of blocked numbers stored in this backup."
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Number of private encrypted messages stored in this backup."
+        },
+        "shortcutCount": {
+          "type": "integer",
+          "description": "Number of saved Top-Up shortcuts stored in this backup."
+        },
+        "checksumSha256": {
+          "type": "string",
+          "description": "64-character hex SHA-256 integrity checksum of encryptedPayload."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the backup snapshot was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the backup snapshot was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "deviceName",
+        "encryptedPayload",
+        "contactCount",
+        "blockedCount",
+        "messageCount",
+        "shortcutCount",
+        "checksumSha256",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}/vaultBackups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudVaultBackup" },
+      "description": "Private encrypted vault backup snapshots scoped strictly to the authenticated owner."
+    }
+  }
+}

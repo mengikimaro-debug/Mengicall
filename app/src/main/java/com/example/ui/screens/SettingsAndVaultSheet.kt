@@ -1,0 +1,257 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoDelete
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.ScreenshotMonitor
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.BlockedNumberItem
+import com.example.data.MengiPreferences
+import com.example.ui.components.NextGenGlassCard
+import com.example.ui.components.NextGenIconOrb
+import com.example.ui.components.mengiSolidOutlinedButtonColors
+import com.example.ui.components.mengiSolidTextFieldColors
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalMengiColors
+
+@Composable
+fun SettingsAndVaultSheetContent(
+    preferences: MengiPreferences,
+    blockedNumbers: List<BlockedNumberItem>,
+    nowMillis: Long,
+    onToggleAutoBlockUnknown: (Boolean) -> Unit,
+    onToggleAutoBlockFiveCalls: (Boolean) -> Unit,
+    onTogglePopupStaysPopup: (Boolean) -> Unit,
+    onToggleScreenShield: (Boolean) -> Unit,
+    onBlockManualNumber: (String) -> Unit,
+    onUnblockNumber: (String) -> Unit
+) {
+    val extendedColors = LocalMengiColors.current
+    var manualBlockInput by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Call Protection & Display Settings (zero overlap with Side Slide Bar)
+        SettingsToggleCard(
+            icon = Icons.Filled.AutoDelete,
+            title = stringResource(R.string.auto_block_5_title),
+            checked = preferences.autoBlockFiveCallsEnabled,
+            onCheckedChange = onToggleAutoBlockFiveCalls,
+            tag = "toggle_auto_block_5_calls"
+        )
+
+        SettingsToggleCard(
+            icon = Icons.Filled.Shield,
+            title = stringResource(R.string.auto_block_title),
+            checked = preferences.autoBlockUnknown,
+            onCheckedChange = onToggleAutoBlockUnknown,
+            tag = "toggle_auto_block"
+        )
+
+        SettingsToggleCard(
+            icon = Icons.Filled.ScreenshotMonitor,
+            title = stringResource(R.string.screen_shield_title),
+            checked = preferences.screenShieldEnabled,
+            onCheckedChange = onToggleScreenShield,
+            tag = "toggle_screen_shield"
+        )
+
+        SettingsToggleCard(
+            icon = Icons.Filled.PictureInPictureAlt,
+            title = stringResource(R.string.popup_mode_title),
+            checked = preferences.popupStaysPopup,
+            onCheckedChange = onTogglePopupStaysPopup,
+            tag = "toggle_popup_stays_popup"
+        )
+
+        // Blocked Numbers
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Block,
+                        contentDescription = null,
+                        tint = extendedColors.emergency,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${stringResource(R.string.blocked_numbers_title)} (${blockedNumbers.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = manualBlockInput,
+                        onValueChange = { manualBlockInput = it },
+                        placeholder = { Text("Phone number") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = mengiSolidTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (manualBlockInput.isNotBlank()) {
+                                onBlockManualNumber(manualBlockInput)
+                                manualBlockInput = ""
+                            }
+                        },
+                        enabled = manualBlockInput.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Block")
+                    }
+                }
+                if (blockedNumbers.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    blockedNumbers.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.phoneNumber,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFontFamily)
+                                )
+                                if (item.expiresAt != null) {
+                                    val remainingMs = (item.expiresAt - nowMillis).coerceAtLeast(0L)
+                                    val totalMins = (remainingMs / 60_000L)
+                                    val hours = totalMins / 60L
+                                    val mins = totalMins % 60L
+                                    val countdownLabel = if (hours > 0) "${hours}h ${mins}m left" else "${mins.coerceAtLeast(1)}m left"
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Timer,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = countdownLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { onUnblockNumber(item.phoneHash) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = mengiSolidOutlinedButtonColors()
+                            ) {
+                                Text("Unblock")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SettingsToggleCard(
+    icon: ImageVector,
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    tag: String
+) {
+    NextGenGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        accentColor = if (checked) MaterialTheme.colorScheme.primary else null
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NextGenIconOrb(
+                icon = icon,
+                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                size = 36.dp,
+                iconSize = 18.dp,
+                cornerRadius = 11.dp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(tag)
+            )
+        }
+    }
+}

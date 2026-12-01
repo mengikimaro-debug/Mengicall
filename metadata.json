@@ -1,0 +1,6 @@
+{
+  "name": "MengiCall",
+  "description": "Fast, private, ad-free phone & contacts app with AES-256 encryption, Dual-SIM Line 1/Line 2 calling, pop-up calls, HD call recording, auto-block unknown numbers, and airtime top-up.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

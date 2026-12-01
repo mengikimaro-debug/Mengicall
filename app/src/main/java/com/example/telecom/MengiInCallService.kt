@@ -1,0 +1,107 @@
+package com.example.telecom
+
+import android.app.Notification
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.InCallService
+import androidx.core.app.ServiceCompat
+import com.example.core.CallNotificationManager
+
+/**
+ * Self-reliant Android Telecom InCallService enabling MengiCall to serve as the authoritative
+ * system Default Phone App with Foreground Service protection (phoneCall) and real-time audio sync.
+ */
+class MengiInCallService : InCallService() {
+
+    private var isRunningForeground = false
+
+    private val callCallback = object : Call.Callback() {
+        override fun onStateChanged(call: Call, state: Int) {
+            super.onStateChanged(call, state)
+            CallSessionController.onSystemCallStateChanged(applicationContext, call, state)
+        }
+
+        override fun onChildrenChanged(call: Call, children: MutableList<Call>?) {
+            super.onChildrenChanged(call, children)
+            CallSessionController.onSystemConferenceChanged(applicationContext)
+        }
+
+        override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: MutableList<Call>?) {
+            super.onConferenceableCallsChanged(call, conferenceableCalls)
+            CallSessionController.onSystemConferenceChanged(applicationContext)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        CallNotificationManager.ensureChannels(applicationContext)
+        CallSessionController.attachInCallService(this)
+    }
+
+    override fun onCallAdded(call: Call) {
+        super.onCallAdded(call)
+        call.registerCallback(callCallback)
+        CallSessionController.onSystemCallAdded(applicationContext, call)
+    }
+
+    override fun onCallRemoved(call: Call) {
+        super.onCallRemoved(call)
+        call.unregisterCallback(callCallback)
+        CallSessionController.onSystemCallRemoved(applicationContext, call)
+    }
+
+    @Deprecated("Deprecated in Android API 34, kept for broad device audio state sync")
+    @Suppress("DEPRECATION")
+    override fun onCallAudioStateChanged(audioState: CallAudioState?) {
+        super.onCallAudioStateChanged(audioState)
+        if (audioState != null) {
+            CallSessionController.onSystemCallAudioStateChanged(
+                isMuted = audioState.isMuted,
+                isSpeakerOn = audioState.route == CallAudioState.ROUTE_SPEAKER
+            )
+        }
+    }
+
+    /**
+     * Promotes or updates this InCallService as a protected Foreground Phone Call Service
+     * using the single [CallNotificationManager.NOTIFICATION_ID_CALL] so Android never kills
+     * the incoming call UI and never posts a duplicate notification.
+     */
+    fun promoteOrUpdateForeground(notification: Notification) {
+        try {
+            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(
+                this,
+                CallNotificationManager.NOTIFICATION_ID_CALL,
+                notification,
+                fgType
+            )
+            isRunningForeground = true
+        } catch (_: Throwable) {
+            // Fallback gracefully if OS temporarily denies FGS promotion
+        }
+    }
+
+    fun demoteForeground() {
+        if (!isRunningForeground) return
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+            // Ignore
+        } finally {
+            isRunningForeground = false
+        }
+    }
+
+    override fun onDestroy() {
+        demoteForeground()
+        CallSessionController.attachInCallService(null)
+        super.onDestroy()
+    }
+}

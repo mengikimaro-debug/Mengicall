@@ -1,0 +1,87 @@
+<resources>
+    <string name="app_name">MengiCall</string>
+
+    <!-- Bottom Navigation Tabs -->
+    <string name="tab_keypad">Keypad</string>
+    <string name="tab_recent">Recents</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="tab_favorites">Favorites</string>
+
+    <!-- Header & Search -->
+    <string name="search_hint">Search</string>
+    <string name="cd_app_logo">MengiCall Logo</string>
+    <string name="cd_open_settings">Settings</string>
+    <string name="options_title">Options</string>
+    <string name="cd_open_options">Options</string>
+
+    <!-- Dual SIM Calling -->
+    <string name="sim_choose_title">Choose SIM</string>
+    <string name="sim_line_1">Line 1</string>
+    <string name="sim_line_2">Line 2</string>
+    <string name="sim_ask_every_time">Ask</string>
+    <string name="sim_preference_title">Calling SIM</string>
+
+    <!-- Contacts -->
+    <string name="emergency_contacts_title">Emergency</string>
+    <string name="add_contact">Add Contact</string>
+    <string name="save_number">Add Contact</string>
+    <string name="edit_contact">Edit Contact</string>
+    <string name="contact_name_label">Name</string>
+    <string name="contact_phone_label">Phone</string>
+    <string name="contact_extra_phone_label">Other Phone</string>
+    <string name="add_another_number">Add phone</string>
+    <string name="contact_note_label">Note</string>
+    <string name="mark_favorite">Favorite</string>
+    <string name="mark_emergency">Emergency</string>
+    <string name="save_button">Save</string>
+    <string name="cancel_button">Cancel</string>
+
+    <!-- Call & Pop-up Controls -->
+    <string name="call_incoming">Incoming Call</string>
+    <string name="call_dialing">Calling...</string>
+    <string name="call_active">Call Active</string>
+    <string name="call_on_hold">On Hold</string>
+    <string name="call_ended">Call Ended</string>
+    <string name="action_answer_popup">Answer</string>
+    <string name="action_decline">Decline</string>
+    <string name="action_hangup">Hang Up</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_speaker">Speaker</string>
+    <string name="action_record">Record</string>
+    <string name="action_recording">Recording</string>
+    <string name="action_keypad">Keypad</string>
+    <string name="action_hold">Hold</string>
+    <string name="action_message">Message</string>
+    <string name="action_expand">Expand</string>
+    <string name="action_minimize">Pop-up</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="auto_block_title">Block Unknown Numbers</string>
+    <string name="auto_block_5_title">5-Call Auto-Block (3h)</string>
+    <string name="screen_shield_title">Block Screenshots</string>
+    <string name="vibration_title">Vibration</string>
+    <string name="popup_mode_title">Keep Calls in Pop-up</string>
+    <string name="dark_mode_title">Dark Mode</string>
+    <string name="blocked_numbers_title">Blocked Numbers</string>
+
+    <!-- Notification Channels -->
+    <string name="channel_incoming_calls">Incoming Calls</string>
+    <string name="channel_active_calls">Active Call</string>
+    <string name="channel_private_messages">Messages</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="cd_call_contact">Call contact</string>
+    <string name="cd_message_contact">Message contact</string>
+    <string name="cd_save_contact">Save contact</string>
+    <string name="cd_favorite_toggle">Toggle favorite</string>
+    <string name="cd_block_number">Block number</string>
+    <string name="cd_delete_digit">Delete digit</string>
+    <string name="cd_play_recording">Play recording</string>
+    <string name="cd_delete_recording">Delete recording</string>
+    <string name="cd_open_backup">Backup and restore</string>
+
+    <!-- Backup & Analytics -->
+    <string name="backup_hub_title">Backup &amp; Restore</string>
+    <string name="analytics_title">Call Analytics</string>
+</resources>

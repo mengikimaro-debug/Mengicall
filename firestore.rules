@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny — every collection must opt in explicitly.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null && request.auth.uid.size() > 0;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidCount(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function allowedBackupKeys() {
+      return [
+        'userId',
+        'label',
+        'deviceName',
+        'encryptedPayload',
+        'contactCount',
+        'blockedCount',
+        'messageCount',
+        'shortcutCount',
+        'checksumSha256',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function isValidBackupFields(data, userId) {
+      return data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidString(data.label, 1, 80)
+        && isValidString(data.deviceName, 1, 80)
+        && isValidString(data.encryptedPayload, 16, 400000)
+        && isValidCount(data.contactCount, 100000)
+        && isValidCount(data.blockedCount, 100000)
+        && isValidCount(data.messageCount, 100000)
+        && isValidCount(data.shortcutCount, 10000)
+        && data.checksumSha256 is string
+        && data.checksumSha256.size() == 64
+        && data.checksumSha256.matches('^[a-fA-F0-9]{64}$')
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/vaultBackups/{backupId} {
+      allow get: if isOwner(userId) && isValidId(backupId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && isValidId(backupId)
+        && request.resource.data.keys().hasAll(allowedBackupKeys())
+        && request.resource.data.keys().hasOnly(allowedBackupKeys())
+        && isValidBackupFields(request.resource.data, userId);
+
+      allow update: if isOwner(userId)
+        && isValidId(backupId)
+        && request.resource.data.keys().hasAll(allowedBackupKeys())
+        && request.resource.data.keys().hasOnly(allowedBackupKeys())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'label',
+          'deviceName',
+          'encryptedPayload',
+          'contactCount',
+          'blockedCount',
+          'messageCount',
+          'shortcutCount',
+          'checksumSha256',
+          'updatedAt'
+        ])
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidBackupFields(request.resource.data, userId);
+
+      allow delete: if isOwner(userId) && isValidId(backupId);
+    }
+  }
+}
