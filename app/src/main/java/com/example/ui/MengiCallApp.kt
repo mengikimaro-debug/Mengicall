@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.AndroidAuthorityManager
 import com.example.core.AppUpdateState
+import com.example.core.AuthorityActionType
 import com.example.core.CryptoManager
 import com.example.core.GitHubAppUpdater
 import com.example.core.HapticVibrationManager
@@ -160,6 +161,7 @@ fun MengiCallApp(
     val activeDestination by viewModel.activeDestination.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val canInstallUpdates by viewModel.canInstallUpdates.collectAsStateWithLifecycle()
+    val authoritySnapshot by viewModel.authoritySnapshot.collectAsStateWithLifecycle()
     val effectiveGithubRepo = remember(prefs.githubRepo) {
         GitHubAppUpdater.resolveEffectiveRepo(prefs.githubRepo)
     }
@@ -217,6 +219,49 @@ fun MengiCallApp(
             }
         } else {
             AndroidAuthorityManager.openAppDetailsSettings(context)
+        }
+    }
+
+    fun invokeAuthorityAction(actionType: AuthorityActionType) {
+        when (actionType) {
+            AuthorityActionType.DEFAULT_DIALER_ROLE -> {
+                val intent = CallSessionController.createDefaultDialerRequestIntent(context)
+                val launched = if (intent != null) {
+                    runCatching { roleRequestLauncher.launch(intent) }.isSuccess
+                } else {
+                    false
+                }
+                if (!launched) {
+                    AndroidAuthorityManager.openDefaultAppsSettings(context)
+                }
+            }
+            AuthorityActionType.CALL_SCREENING_ROLE -> {
+                val intent = CallSessionController.createCallScreeningRequestIntent(context)
+                val launched = if (intent != null) {
+                    runCatching { roleRequestLauncher.launch(intent) }.isSuccess
+                } else {
+                    false
+                }
+                if (!launched) {
+                    AndroidAuthorityManager.openDefaultAppsSettings(context)
+                }
+            }
+            AuthorityActionType.RUNTIME_PERMISSIONS -> requestCoreTelecomPermissions()
+            AuthorityActionType.FULL_SCREEN_INTENT -> AndroidAuthorityManager.openFullScreenIntentSettings(context)
+            AuthorityActionType.DO_NOT_DISTURB_ACCESS -> AndroidAuthorityManager.openDoNotDisturbSettings(context)
+            AuthorityActionType.BATTERY_UNRESTRICTED -> AndroidAuthorityManager.openBatteryUnrestrictedSettings(context)
+            AuthorityActionType.NOTIFICATIONS_SETTINGS -> AndroidAuthorityManager.openAppNotificationsSettings(context)
+        }
+    }
+
+    fun upgradeSystemAll() {
+        viewModel.refreshDeviceData()
+        viewModel.checkForAppUpdatesNow()
+        val firstPending = authoritySnapshot.items.firstOrNull { !it.granted }
+        if (firstPending != null) {
+            invokeAuthorityAction(firstPending.actionType)
+        } else {
+            viewModel.showStatus("All MengiCall system services & authorities are active and upgraded")
         }
     }
 
@@ -539,15 +584,10 @@ fun MengiCallApp(
                     SettingsAndVaultSheetContent(
                         preferences = prefs,
                         blockedNumbers = blockedNumbers,
-                        messagingLinkStatus = messagingLinkStatus,
                         nowMillis = nowMillis,
                         onToggleAutoBlockUnknown = viewModel::setAutoBlockUnknown,
                         onToggleAutoBlockFiveCalls = viewModel::setAutoBlockFiveCallsEnabled,
-                        onTogglePopupStaysPopup = viewModel::setPopupStaysPopup,
                         onToggleScreenShield = viewModel::setScreenShieldEnabled,
-                        onToggleMessagePopupView = viewModel::setMessagePopupViewEnabled,
-                        onTogglePreferMengitex = viewModel::setPreferMengitexApp,
-                        onOpenMengitex = { viewModel.openMengitexDirect(context) },
                         onBlockManualNumber = { num -> viewModel.blockNumber(num) },
                         onUnblockNumber = viewModel::unblockNumber
                     )
@@ -598,6 +638,7 @@ fun MengiCallApp(
                         autoUpdateEnabled = prefs.autoUpdateEnabled,
                         effectiveRepo = effectiveGithubRepo,
                         canInstallPackages = canInstallUpdates,
+                        authoritySnapshot = authoritySnapshot,
                         onToggleAutoUpdate = viewModel::setAutoUpdateEnabled,
                         onSaveGithubRepo = viewModel::saveGithubRepoAndCheck,
                         onCheckNow = viewModel::checkForAppUpdatesNow,
@@ -610,7 +651,9 @@ fun MengiCallApp(
                             }.onFailure {
                                 AndroidAuthorityManager.openAppDetailsSettings(context)
                             }
-                        }
+                        },
+                        onUpgradeSystemAll = ::upgradeSystemAll,
+                        onInvokeAuthorityAction = ::invokeAuthorityAction
                     )
                 }
             }

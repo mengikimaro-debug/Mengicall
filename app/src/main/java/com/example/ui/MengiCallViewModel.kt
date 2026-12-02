@@ -822,13 +822,13 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         launchContext: Context = appContext
     ) {
         HapticVibrationManager.vibrateDialKey(appContext)
-        val currentPrefs = preferences.value
+        // Driven 100% automatically under Android System (no manual Settings switches required)
         val launched = DeviceTelecomSync.openSystemMessagingApp(
             context = launchContext,
             phoneNumber = phoneNumber,
             initialText = initialText,
-            launchInPopupView = currentPrefs.messagePopupViewEnabled,
-            preferMengitex = currentPrefs.preferMengitexApp
+            launchInPopupView = true,
+            preferMengitex = true
         )
         if (!launched) {
             showStatus("No Messages or Mengitex app found on this device")
@@ -839,7 +839,7 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         HapticVibrationManager.vibrateDialKey(appContext)
         val launched = DeviceTelecomSync.openMengitexDirect(
             context = launchContext,
-            launchInPopupView = preferences.value.messagePopupViewEnabled
+            launchInPopupView = true
         )
         if (!launched) {
             showStatus("Mengitex is not installed yet — using device Messages app")

@@ -59,15 +59,10 @@ import com.example.ui.theme.LocalMengiColors
 fun SettingsAndVaultSheetContent(
     preferences: MengiPreferences,
     blockedNumbers: List<BlockedNumberItem>,
-    messagingLinkStatus: MessagingLinkStatus,
     nowMillis: Long,
     onToggleAutoBlockUnknown: (Boolean) -> Unit,
     onToggleAutoBlockFiveCalls: (Boolean) -> Unit,
-    onTogglePopupStaysPopup: (Boolean) -> Unit,
     onToggleScreenShield: (Boolean) -> Unit,
-    onToggleMessagePopupView: (Boolean) -> Unit,
-    onTogglePreferMengitex: (Boolean) -> Unit,
-    onOpenMengitex: () -> Unit,
     onBlockManualNumber: (String) -> Unit,
     onUnblockNumber: (String) -> Unit
 ) {
@@ -82,7 +77,7 @@ fun SettingsAndVaultSheetContent(
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Call Protection & Display Settings (zero overlap with Side Slide Bar)
+        // Call Protection & Display Settings (Pop-up View & Mengitex link run natively under Android System)
         SettingsToggleCard(
             icon = Icons.Filled.AutoDelete,
             title = stringResource(R.string.auto_block_5_title),
@@ -106,109 +101,6 @@ fun SettingsAndVaultSheetContent(
             onCheckedChange = onToggleScreenShield,
             tag = "toggle_screen_shield"
         )
-
-        SettingsToggleCard(
-            icon = Icons.Filled.PictureInPictureAlt,
-            title = stringResource(R.string.popup_mode_title),
-            checked = preferences.popupStaysPopup,
-            onCheckedChange = onTogglePopupStaysPopup,
-            tag = "toggle_popup_stays_popup"
-        )
-
-        SettingsToggleCard(
-            icon = Icons.AutoMirrored.Filled.Chat,
-            title = stringResource(R.string.message_popup_view_title),
-            checked = preferences.messagePopupViewEnabled,
-            onCheckedChange = onToggleMessagePopupView,
-            tag = "toggle_message_popup_view"
-        )
-
-        SettingsToggleCard(
-            icon = Icons.Filled.Link,
-            title = stringResource(R.string.prefer_mengitex_title),
-            checked = preferences.preferMengitexApp,
-            onCheckedChange = onTogglePreferMengitex,
-            tag = "toggle_prefer_mengitex"
-        )
-
-        // Mengitex Companion Messaging Link Status Card
-        NextGenGlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 22.dp,
-            accentColor = if (messagingLinkStatus.isMengitexInstalled) {
-                extendedColors.incomingAccent
-            } else {
-                extendedColors.messageIconBlue
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    NextGenIconOrb(
-                        icon = if (messagingLinkStatus.isMengitexInstalled) {
-                            Icons.Filled.CheckCircle
-                        } else {
-                            Icons.Filled.Link
-                        },
-                        tint = if (messagingLinkStatus.isMengitexInstalled) {
-                            extendedColors.incomingAccent
-                        } else {
-                            extendedColors.messageIconBlue
-                        },
-                        size = 36.dp,
-                        iconSize = 18.dp,
-                        cornerRadius = 11.dp
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.mengitex_link_title),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        val statusSummary = if (messagingLinkStatus.isMengitexInstalled) {
-                            "Linked: ${messagingLinkStatus.mengitexAppName ?: "Mengitex"} (${messagingLinkStatus.mengitexPackage})"
-                        } else {
-                            val sysLabel = messagingLinkStatus.defaultSmsAppName ?: "System Messages"
-                            "Messages Pop-up opens directly in $sysLabel (auto-links when Mengitex is installed)"
-                        }
-                        Text(
-                            text = statusSummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (messagingLinkStatus.isMengitexInstalled) {
-                    OutlinedButton(
-                        onClick = onOpenMengitex,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = mengiSolidOutlinedButtonColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("open_mengitex_popup_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Chat,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Open Mengitex (Pop-up)",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                    }
-                }
-            }
-        }
 
         // Blocked Numbers
         Surface(

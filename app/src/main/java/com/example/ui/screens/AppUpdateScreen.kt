@@ -76,7 +76,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
+import com.example.core.AndroidAuthorityManager
+import com.example.core.AndroidAuthoritySnapshot
 import com.example.core.AppUpdateState
+import com.example.core.AuthorityActionType
+import com.example.core.AuthorityCapabilityStatus
 import com.example.core.GitHubAppUpdater
 import com.example.core.GitHubReleaseInfo
 import com.example.ui.components.NextGenGlassCard
@@ -86,7 +90,7 @@ import com.example.ui.theme.LocalMengiColors
 import java.util.Locale
 
 /**
- * Polished Samsung One UI 8.5 Software Update Hub for MengiCall.
+ * Polished Samsung One UI 8.5 Software Update & System All Upgrade Hub for MengiCall.
  * Uses calm matte-blue, emerald, and warm ochre accents (zero harsh red).
  */
 @Composable
@@ -95,11 +99,14 @@ fun AppUpdateScreenContent(
     autoUpdateEnabled: Boolean,
     effectiveRepo: String,
     canInstallPackages: Boolean,
+    authoritySnapshot: AndroidAuthoritySnapshot,
     onToggleAutoUpdate: (Boolean) -> Unit,
     onSaveGithubRepo: (String) -> Unit,
     onCheckNow: () -> Unit,
     onInstallReleaseNow: (GitHubReleaseInfo) -> Unit,
-    onRequestInstallPermission: () -> Unit
+    onRequestInstallPermission: () -> Unit,
+    onUpgradeSystemAll: () -> Unit,
+    onInvokeAuthorityAction: (AuthorityActionType) -> Unit
 ) {
     val context = LocalContext.current
     val extendedColors = LocalMengiColors.current
@@ -588,9 +595,13 @@ fun AppUpdateScreenContent(
                 if (!canInstallPackages) {
                     OutlinedButton(
                         onClick = {
-                            context.startActivity(
-                                GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
-                            )
+                            runCatching {
+                                context.startActivity(
+                                    GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
+                                )
+                            }.onFailure {
+                                AndroidAuthorityManager.openAppDetailsSettings(context)
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -615,7 +626,105 @@ fun AppUpdateScreenContent(
             }
         }
 
-        // 3. GitHub Releases Source Card
+        // 3. System All Upgrade & Telecom Authority Hub Card
+        NextGenGlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
+                    .animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    (if (authoritySnapshot.isFullAuthorityActive) extendedColors.incomingAccent else matteAccent)
+                                        .copy(alpha = 0.14f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (authoritySnapshot.isFullAuthorityActive) {
+                                    Icons.Filled.VerifiedUser
+                                } else {
+                                    Icons.Filled.AutoAwesome
+                                },
+                                contentDescription = null,
+                                tint = if (authoritySnapshot.isFullAuthorityActive) extendedColors.incomingAccent else matteAccent,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "System All Readiness & Authority",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${authoritySnapshot.grantedCount}/${authoritySnapshot.totalCount} active (${authoritySnapshot.readinessPercent}%)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onUpgradeSystemAll,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = matteAccent,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("upgrade_system_all_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Upgrade All",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = { (authoritySnapshot.readinessPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(99.dp)),
+                    color = if (authoritySnapshot.isFullAuthorityActive) extendedColors.incomingAccent else matteAccent,
+                    trackColor = matteAccent.copy(alpha = 0.16f),
+                    strokeCap = StrokeCap.Round
+                )
+
+                authoritySnapshot.items.forEach { item ->
+                    SystemAuthorityItemRow(
+                        item = item,
+                        accentColor = matteAccent,
+                        grantedColor = extendedColors.incomingAccent,
+                        onAction = { onInvokeAuthorityAction(item.actionType) }
+                    )
+                }
+            }
+        }
+
+        // 4. GitHub Releases Source Card
         NextGenGlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
@@ -721,6 +830,83 @@ fun AppUpdateScreenContent(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemAuthorityItemRow(
+    item: AuthorityCapabilityStatus,
+    accentColor: Color,
+    grantedColor: Color,
+    onAction: () -> Unit
+) {
+    val extendedColors = LocalMengiColors.current
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(15.dp),
+        color = colorScheme.surfaceVariant,
+        border = BorderStroke(0.8.dp, extendedColors.cardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (item.granted) Icons.Filled.CheckCircle else Icons.Filled.Security,
+                    contentDescription = null,
+                    tint = if (item.granted) grantedColor else accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colorScheme.onSurface
+                    )
+                    Text(
+                        text = item.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            if (item.granted) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = grantedColor.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = item.actionLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = grantedColor,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+            } else {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.testTag("authority_action_${item.id}")
+                ) {
+                    Text(
+                        text = item.actionLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor
+                    )
                 }
             }
         }

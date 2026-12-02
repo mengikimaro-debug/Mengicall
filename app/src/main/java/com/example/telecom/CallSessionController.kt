@@ -828,11 +828,8 @@ object CallSessionController {
         activeTelecomCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
 
         scope.launch {
-            val prefs = UserPreferencesRepository(appContext).getSnapshot()
-            val nextMode = if (current.displayMode == CallDisplayMode.POPUP && keepPopupIfPopup && prefs.popupStaysPopup) {
+            val nextMode = if (current.displayMode == CallDisplayMode.POPUP && keepPopupIfPopup) {
                 CallDisplayMode.POPUP
-            } else if (current.displayMode == CallDisplayMode.POPUP && keepPopupIfPopup) {
-                CallDisplayMode.FULLSCREEN
             } else {
                 current.displayMode
             }

@@ -578,28 +578,32 @@ object DeviceTelecomSync {
             dm.widthPixels to dm.heightPixels
         }
 
-        val safeW = screenW.coerceAtLeast(720)
-        val safeH = screenH.coerceAtLeast(1080)
+        val safeW = screenW.coerceAtLeast(360)
+        val safeH = screenH.coerceAtLeast(640)
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
         val maxTabletPopupW = (440f * density).roundToInt()
-        val popupW = minOf((safeW * 0.88f).roundToInt(), maxTabletPopupW).coerceAtLeast(480)
-        val popupH = (safeH * 0.64f).roundToInt().coerceAtLeast(640)
+        val minPopupW = (320f * density).roundToInt().coerceAtMost(safeW)
+        val minPopupH = (420f * density).roundToInt().coerceAtMost(safeH)
+        val popupW = minOf((safeW * 0.88f).roundToInt(), maxTabletPopupW).coerceIn(minPopupW, safeW)
+        val popupH = (safeH * 0.62f).roundToInt().coerceIn(minPopupH, safeH)
 
         // Position slightly toward the top-right on wide displays, centered cleanly on phones
-        val left = if (safeW > maxTabletPopupW + (48f * density).roundToInt()) {
-            (safeW - popupW - (24f * density).roundToInt()).coerceAtLeast(0)
+        val marginPx = (20f * density).roundToInt()
+        val left = if (safeW > maxTabletPopupW + marginPx * 2) {
+            (safeW - popupW - marginPx).coerceAtLeast(0)
         } else {
             ((safeW - popupW) / 2).coerceAtLeast(0)
         }
-        val top = (safeH * 0.11f).roundToInt().coerceAtLeast(48)
+        val top = (safeH * 0.12f).roundToInt().coerceIn(marginPx, (safeH - popupH).coerceAtLeast(0))
         val right = (left + popupW).coerceAtMost(safeW)
-        val bottom = (top + popupH).coerceAtMost(safeH - (24f * density).roundToInt())
+        val bottom = (top + popupH).coerceAtMost((safeH - marginPx).coerceAtLeast(top + 1))
         return Rect(left, top, right, bottom)
     }
 
     /**
-     * Builds Android multi-window / Samsung One UI Pop-up View ActivityOptions bundle.
+     * Builds Android Pop-up View (Freeform windowing) ActivityOptions bundle.
      * WindowConfiguration.WINDOWING_MODE_FREEFORM = 5.
+     * Never uses FLAG_ACTIVITY_LAUNCH_ADJACENT so Android/One UI does not enter Split-Screen Multitask.
      */
     @SuppressLint("PrivateApi")
     private fun buildPopupWindowOptionsBundle(
@@ -610,6 +614,18 @@ object DeviceTelecomSync {
         return try {
             val options = ActivityOptions.makeBasic()
             options.setLaunchBounds(bounds)
+            val callerActivity = findActivity(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && callerActivity != null) {
+                val displayId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    callerActivity.display?.displayId
+                } else {
+                    @Suppress("DEPRECATION")
+                    callerActivity.windowManager?.defaultDisplay?.displayId
+                }
+                if (displayId != null) {
+                    runCatching { options.setLaunchDisplayId(displayId) }
+                }
+            }
             if (applyFreeformMode) {
                 // Standard Android ActivityOptions.setLaunchWindowingMode(WINDOWING_MODE_FREEFORM = 5)
                 runCatching {
@@ -629,8 +645,8 @@ object DeviceTelecomSync {
     }
 
     /**
-     * Launches an external Intent directly in Pop-up View (Freeform / Multi-Window) when enabled,
-     * with clean fallbacks so it works reliably across Samsung One UI, tablets/foldables, and all Android phones.
+     * Launches an external Intent in floating Pop-up View (Freeform bounds) when enabled,
+     * deliberately avoiding FLAG_ACTIVITY_LAUNCH_ADJACENT so the device never opens Split-Screen Multitask.
      */
     private fun launchExternalActivity(
         context: Context,
@@ -646,11 +662,9 @@ object DeviceTelecomSync {
 
         if (launchInPopupView) {
             val bounds = computePopupViewBounds(launcherContext)
-            val popupFlags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val popupFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
 
-            // Tier 1: Freeform Windowing Mode (5) + LaunchBounds + LAUNCH_ADJACENT
+            // Tier 1: Freeform Windowing Mode (5) + LaunchBounds (Pop-up View, no split-screen multitask)
             val freeformBundle = buildPopupWindowOptionsBundle(launcherContext, bounds, applyFreeformMode = true)
             if (freeformBundle != null) {
                 try {
@@ -661,40 +675,46 @@ object DeviceTelecomSync {
                 }
             }
 
-            // Tier 2: Standard public ActivityOptions.setLaunchBounds + LAUNCH_ADJACENT
+            // Tier 2: Standard public ActivityOptions.setLaunchBounds (no split-screen multitask)
             val publicBoundsBundle = buildPopupWindowOptionsBundle(launcherContext, bounds, applyFreeformMode = false)
             if (publicBoundsBundle != null) {
                 try {
                     launcherContext.startActivity(cloneWithFlags(popupFlags), publicBoundsBundle)
                     return true
                 } catch (_: Throwable) {
-                    // Fall through to adjacent multi-window flags
+                    // Fall through to clean single-window external launch
                 }
-            }
-
-            // Tier 3: Multi-window adjacent launch flags without custom bounds
-            try {
-                launcherContext.startActivity(
-                    cloneWithFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
-                )
-                return true
-            } catch (_: Throwable) {
-                // Fall through to standard external task launch
             }
         }
 
-        // Tier 4: Standard external launch directly into Messages / Mengitex app
+        // Tier 3: Clean external launch without FLAG_ACTIVITY_LAUNCH_ADJACENT (never enters split-screen multitask)
+        val fallbackFlags = if (callerActivity != null) {
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        } else {
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
         return try {
-            launcherContext.startActivity(cloneWithFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            launcherContext.startActivity(cloneWithFlags(fallbackFlags))
             true
         } catch (_: Throwable) {
-            false
+            if (callerActivity != null) {
+                try {
+                    launcherContext.startActivity(
+                        cloneWithFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    )
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            } else {
+                false
+            }
         }
     }
 
     /**
      * Opens the external Messaging app directly (NEVER inside the Call app) and requests
-     * Android System Pop-up View (floating window) by default:
+     * floating Pop-up View (never split-screen multitask) by default:
      * - Automatically links with Mengitex when installed & preferred.
      * - Otherwise automatically opens the Android System default Messages / SMS app.
      */
@@ -717,6 +737,8 @@ object DeviceTelecomSync {
             intent.putExtra("phone_number", cleaned)
             intent.putExtra(Intent.EXTRA_PHONE_NUMBER, cleaned)
             intent.putExtra("mengicall_linked", true)
+            intent.putExtra("mengicall_popup_view", launchInPopupView)
+            intent.putExtra("popup_view", launchInPopupView)
             if (initialText.isNotBlank()) {
                 intent.putExtra("sms_body", initialText)
                 intent.putExtra(Intent.EXTRA_TEXT, initialText)
@@ -737,6 +759,9 @@ object DeviceTelecomSync {
             add(buildSmsIntent(Intent.ACTION_VIEW, "sms", pkg))
             val mengitexDeepUri = buildString {
                 append("mengitex://chat?phone=").append(encodedNumber)
+                if (launchInPopupView) {
+                    append("&popup=1")
+                }
                 if (initialText.isNotBlank()) {
                     append("&text=").append(Uri.encode(initialText))
                 }
@@ -811,6 +836,8 @@ object DeviceTelecomSync {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
             ?: Intent(Intent.ACTION_VIEW, Uri.parse("mengitex://")).setPackage(pkg)
         launchIntent.putExtra("mengicall_linked", true)
+        launchIntent.putExtra("mengicall_popup_view", launchInPopupView)
+        launchIntent.putExtra("popup_view", launchInPopupView)
         return launchExternalActivity(context, launchIntent, launchInPopupView)
     }
 

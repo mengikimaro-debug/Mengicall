@@ -208,7 +208,7 @@ object CallNotificationManager {
         val displayTitle = callerName.ifBlank { phoneNumber.ifBlank { "MengiCall" } }
 
         return NotificationCompat.Builder(context, CHANNEL_CALL_FOREGROUND_SILENT)
-            .setSmallIcon(android.R.drawable.stat_sys_phone_call)
+            .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(displayTitle)
             .setContentText(statusLabel)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -265,7 +265,7 @@ object CallNotificationManager {
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ACTIVE_CALL)
-            .setSmallIcon(android.R.drawable.stat_sys_phone_call)
+            .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(displayTitle)
             .setContentText(statusText)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
