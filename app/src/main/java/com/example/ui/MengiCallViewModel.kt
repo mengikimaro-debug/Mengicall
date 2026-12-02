@@ -27,6 +27,7 @@ import com.example.data.DeviceTelecomSync
 import com.example.data.MengiDatabase
 import com.example.data.MengiPreferences
 import com.example.data.MengiRepository
+import com.example.data.MessagingLinkStatus
 import com.example.data.SimLineInfo
 import com.example.data.SimSelectionMode
 import com.example.data.TopUpShortcutItem
@@ -37,6 +38,8 @@ import com.example.telecom.CallSessionController
 import com.example.ui.screens.AnalyticsTimeRange
 import com.example.ui.screens.CallAnalyticsSummary
 import com.example.ui.screens.computeCallAnalytics
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -112,8 +115,20 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     private val _whatsAppPresenceMap = MutableStateFlow<Map<String, WhatsAppPresence>>(emptyMap())
     val whatsAppPresenceMap: StateFlow<Map<String, WhatsAppPresence>> = _whatsAppPresenceMap.asStateFlow()
 
-    private val _simLines = MutableStateFlow(DeviceTelecomSync.getSimLines(appContext))
+    private val safeScopeHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable is CancellationException) throw throwable
+    }
+
+    private val _simLines = MutableStateFlow(
+        listOf(
+            SimLineInfo(slotIndex = 0, label = "Line 1", carrierName = "SIM 1"),
+            SimLineInfo(slotIndex = 1, label = "Line 2", carrierName = "SIM 2")
+        )
+    )
     val simLines: StateFlow<List<SimLineInfo>> = _simLines.asStateFlow()
+
+    private val _messagingLinkStatus = MutableStateFlow(MessagingLinkStatus())
+    val messagingLinkStatus: StateFlow<MessagingLinkStatus> = _messagingLinkStatus.asStateFlow()
 
     private val _pendingCallRequest = MutableStateFlow<PendingCallRequest?>(null)
     val pendingCallRequest: StateFlow<PendingCallRequest?> = _pendingCallRequest.asStateFlow()
@@ -127,13 +142,13 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     private val _dialInput = MutableStateFlow("")
     val dialInput: StateFlow<String> = _dialInput.asStateFlow()
 
-    private val _isDefaultDialer = MutableStateFlow(CallSessionController.isDefaultDialer(appContext))
+    private val _isDefaultDialer = MutableStateFlow(false)
     val isDefaultDialer: StateFlow<Boolean> = _isDefaultDialer.asStateFlow()
 
-    private val _isCallScreeningActive = MutableStateFlow(CallSessionController.isCallScreeningHeld(appContext))
+    private val _isCallScreeningActive = MutableStateFlow(false)
     val isCallScreeningActive: StateFlow<Boolean> = _isCallScreeningActive.asStateFlow()
 
-    private val _authoritySnapshot = MutableStateFlow(AndroidAuthorityManager.inspectAuthority(appContext))
+    private val _authoritySnapshot = MutableStateFlow(AndroidAuthoritySnapshot())
     val authoritySnapshot: StateFlow<AndroidAuthoritySnapshot> = _authoritySnapshot.asStateFlow()
 
     private val _playingRecordingId = MutableStateFlow<Long?>(null)
@@ -164,7 +179,7 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
 
     val updateState: StateFlow<AppUpdateState> = GitHubAppUpdater.state
 
-    private val _canInstallUpdates = MutableStateFlow(GitHubAppUpdater.canRequestPackageInstalls(appContext))
+    private val _canInstallUpdates = MutableStateFlow(false)
     val canInstallUpdates: StateFlow<Boolean> = _canInstallUpdates.asStateFlow()
 
     // Live ticker for 3-hour auto-block countdown UI updates
@@ -471,21 +486,23 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
-        CallNotificationManager.ensureChannels(appContext)
-        viewModelScope.launch {
+        runCatching { CallNotificationManager.ensureChannels(appContext) }
+        viewModelScope.launch(safeScopeHandler) {
             prefsRepo.preferencesFlow.collect { prefs ->
                 HapticVibrationManager.setEnabled(prefs.vibrationEnabled)
             }
         }
 
         // Automatic background sweep every 30s to lift expired 3-hour auto-blocks and refresh countdowns
-        viewModelScope.launch {
+        viewModelScope.launch(safeScopeHandler) {
             while (isActive) {
                 val now = System.currentTimeMillis()
                 _nowMillis.value = now
-                val removed = withContext(Dispatchers.IO) {
-                    repository.purgeExpiredBlocks(now)
-                }
+                val removed = runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository.purgeExpiredBlocks(now)
+                    }
+                }.getOrDefault(0)
                 if (removed > 0) {
                     showStatus("Auto-unblocked $removed number(s) after 3-hour cooldown")
                 }
@@ -494,9 +511,11 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         // Observe real-time CallSessionController call completion events
-        viewModelScope.launch {
+        viewModelScope.launch(safeScopeHandler) {
             CallSessionController.callHistoryRevision.drop(1).collect {
-                _deviceCallLogs.value = DeviceTelecomSync.loadDeviceCallLogs(appContext)
+                runCatching {
+                    _deviceCallLogs.value = DeviceTelecomSync.loadDeviceCallLogs(appContext)
+                }
             }
         }
 
@@ -505,18 +524,20 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
 
         // Automatic GitHub Releases update watcher: checks shortly after launch and every 15 minutes,
         // automatically downloading, verifying SHA-256, and launching Android PackageInstaller.
-        viewModelScope.launch {
+        viewModelScope.launch(safeScopeHandler) {
             delay(4_000L)
             while (isActive) {
-                val snapshot = prefsRepo.getSnapshot()
-                val repo = GitHubAppUpdater.resolveEffectiveRepo(snapshot.githubRepo)
-                if (snapshot.autoUpdateEnabled && repo.isNotBlank()) {
-                    GitHubAppUpdater.checkAndAutoInstallIfAvailable(
-                        context = appContext,
-                        repoSlug = repo,
-                        autoDownloadAndInstall = true,
-                        silentIfUnconfigured = true
-                    )
+                runCatching {
+                    val snapshot = prefsRepo.getSnapshot()
+                    val repo = GitHubAppUpdater.resolveEffectiveRepo(snapshot.githubRepo)
+                    if (snapshot.autoUpdateEnabled && repo.isNotBlank()) {
+                        GitHubAppUpdater.checkAndAutoInstallIfAvailable(
+                            context = appContext,
+                            repoSlug = repo,
+                            autoDownloadAndInstall = true,
+                            silentIfUnconfigured = true
+                        )
+                    }
                 }
                 delay(15 * 60 * 1000L)
             }
@@ -524,36 +545,62 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun registerSystemObservers() {
-        unregisterTelecomObservers?.invoke()
-        unregisterTelecomObservers = DeviceTelecomSync.registerTelecomObservers(
-            context = appContext,
-            onContactsChanged = {
-                viewModelScope.launch {
-                    _deviceContacts.value = DeviceTelecomSync.loadDeviceContacts(appContext)
-                    _whatsAppPresenceMap.value = DeviceTelecomSync.loadWhatsAppPresenceMap(appContext)
+        runCatching {
+            unregisterTelecomObservers?.invoke()
+            unregisterTelecomObservers = DeviceTelecomSync.registerTelecomObservers(
+                context = appContext,
+                onContactsChanged = {
+                    viewModelScope.launch(safeScopeHandler) {
+                        runCatching {
+                            _deviceContacts.value = DeviceTelecomSync.loadDeviceContacts(appContext)
+                            _whatsAppPresenceMap.value = DeviceTelecomSync.loadWhatsAppPresenceMap(appContext)
+                        }
+                    }
+                },
+                onCallLogsChanged = {
+                    viewModelScope.launch(safeScopeHandler) {
+                        runCatching {
+                            _deviceCallLogs.value = DeviceTelecomSync.loadDeviceCallLogs(appContext)
+                        }
+                    }
                 }
-            },
-            onCallLogsChanged = {
-                viewModelScope.launch {
-                    _deviceCallLogs.value = DeviceTelecomSync.loadDeviceCallLogs(appContext)
-                }
-            }
-        )
+            )
+        }
     }
 
+    private data class DeviceRefreshSnapshot(
+        val defaultDialer: Boolean,
+        val screeningHeld: Boolean,
+        val authority: AndroidAuthoritySnapshot,
+        val canInstall: Boolean,
+        val simList: List<SimLineInfo>,
+        val linkStatus: MessagingLinkStatus
+    )
+
     fun refreshDeviceData() {
-        _isDefaultDialer.value = CallSessionController.isDefaultDialer(appContext)
-        _isCallScreeningActive.value = CallSessionController.isCallScreeningHeld(appContext)
-        _authoritySnapshot.value = AndroidAuthorityManager.inspectAuthority(appContext)
-        _canInstallUpdates.value = GitHubAppUpdater.canRequestPackageInstalls(appContext)
-        _simLines.value = DeviceTelecomSync.getSimLines(appContext)
         registerSystemObservers()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { repository.purgeExpiredBlocks() }
+        viewModelScope.launch(safeScopeHandler) {
+            val snapshot = withContext(Dispatchers.IO) {
+                DeviceRefreshSnapshot(
+                    defaultDialer = runCatching { CallSessionController.isDefaultDialer(appContext) }.getOrDefault(false),
+                    screeningHeld = runCatching { CallSessionController.isCallScreeningHeld(appContext) }.getOrDefault(false),
+                    authority = runCatching { AndroidAuthorityManager.inspectAuthority(appContext) }.getOrDefault(AndroidAuthoritySnapshot()),
+                    canInstall = runCatching { GitHubAppUpdater.canRequestPackageInstalls(appContext) }.getOrDefault(false),
+                    simList = runCatching { DeviceTelecomSync.getSimLines(appContext) }.getOrDefault(_simLines.value),
+                    linkStatus = runCatching { DeviceTelecomSync.inspectMessagingLinkStatus(appContext) }.getOrDefault(MessagingLinkStatus())
+                )
+            }
+            _isDefaultDialer.value = snapshot.defaultDialer
+            _isCallScreeningActive.value = snapshot.screeningHeld
+            _authoritySnapshot.value = snapshot.authority
+            _canInstallUpdates.value = snapshot.canInstall
+            _simLines.value = snapshot.simList
+            _messagingLinkStatus.value = snapshot.linkStatus
+            runCatching { withContext(Dispatchers.IO) { repository.purgeExpiredBlocks() } }
             _nowMillis.value = System.currentTimeMillis()
-            _deviceContacts.value = DeviceTelecomSync.loadDeviceContacts(appContext)
-            _deviceCallLogs.value = DeviceTelecomSync.loadDeviceCallLogs(appContext)
-            _whatsAppPresenceMap.value = DeviceTelecomSync.loadWhatsAppPresenceMap(appContext)
+            runCatching { _deviceContacts.value = DeviceTelecomSync.loadDeviceContacts(appContext) }
+            runCatching { _deviceCallLogs.value = DeviceTelecomSync.loadDeviceCallLogs(appContext) }
+            runCatching { _whatsAppPresenceMap.value = DeviceTelecomSync.loadWhatsAppPresenceMap(appContext) }
         }
     }
 
@@ -775,13 +822,27 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         launchContext: Context = appContext
     ) {
         HapticVibrationManager.vibrateDialKey(appContext)
+        val currentPrefs = preferences.value
         val launched = DeviceTelecomSync.openSystemMessagingApp(
             context = launchContext,
             phoneNumber = phoneNumber,
-            initialText = initialText
+            initialText = initialText,
+            launchInPopupView = currentPrefs.messagePopupViewEnabled,
+            preferMengitex = currentPrefs.preferMengitexApp
         )
         if (!launched) {
-            showStatus("No Messages app found on this device")
+            showStatus("No Messages or Mengitex app found on this device")
+        }
+    }
+
+    fun openMengitexDirect(launchContext: Context = appContext) {
+        HapticVibrationManager.vibrateDialKey(appContext)
+        val launched = DeviceTelecomSync.openMengitexDirect(
+            context = launchContext,
+            launchInPopupView = preferences.value.messagePopupViewEnabled
+        )
+        if (!launched) {
+            showStatus("Mengitex is not installed yet — using device Messages app")
         }
     }
 
@@ -885,6 +946,16 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { prefsRepo.setSimSelectionMode(mode) }
     }
 
+    fun setMessagePopupViewEnabled(enabled: Boolean) {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch { prefsRepo.setMessagePopupViewEnabled(enabled) }
+    }
+
+    fun setPreferMengitexApp(enabled: Boolean) {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch { prefsRepo.setPreferMengitexApp(enabled) }
+    }
+
     // --- Automatic GitHub Releases Update System ---
 
     fun setAutoUpdateEnabled(enabled: Boolean) {
@@ -947,8 +1018,8 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun resumePendingUpdateInstallIfReady() {
         _canInstallUpdates.value = GitHubAppUpdater.canRequestPackageInstalls(appContext)
-        viewModelScope.launch {
-            GitHubAppUpdater.resumeInstallIfPermissionGranted(appContext)
+        viewModelScope.launch(safeScopeHandler) {
+            runCatching { GitHubAppUpdater.resumeInstallIfPermissionGranted(appContext) }
         }
     }
 

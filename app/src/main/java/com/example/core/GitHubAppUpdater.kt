@@ -103,11 +103,13 @@ object GitHubAppUpdater {
     }
 
     fun canRequestPackageInstalls(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.packageManager.canRequestPackageInstalls()
-        } else {
-            true
-        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.packageManager.canRequestPackageInstalls()
+            } else {
+                true
+            }
+        }.getOrDefault(false)
     }
 
     fun createUnknownSourcesSettingsIntent(context: Context): Intent {
@@ -218,13 +220,22 @@ object GitHubAppUpdater {
     suspend fun resumeInstallIfPermissionGranted(context: Context): Boolean {
         val pending = _state.value as? AppUpdateState.PermissionRequired ?: return false
         if (!canRequestPackageInstalls(context)) return false
-        val apkFile = File(pending.apkPath)
-        if (!apkFile.exists()) {
-            downloadVerifyAndInstall(context, pending.release)
-            return true
+        return runCatching {
+            val apkFile = File(pending.apkPath)
+            if (!apkFile.exists()) {
+                downloadVerifyAndInstall(context, pending.release)
+                true
+            } else {
+                installApkAutomatically(context, apkFile, pending.release)
+                true
+            }
+        }.getOrElse { err ->
+            _state.value = AppUpdateState.Error(
+                message = err.message ?: "Could not resume update install",
+                release = pending.release
+            )
+            false
         }
-        installApkAutomatically(context, apkFile, pending.release)
-        return true
     }
 
     suspend fun fetchLatestRelease(normalizedRepo: String): Result<GitHubReleaseInfo> =
@@ -481,16 +492,18 @@ object GitHubAppUpdater {
     }
 
     private fun launchFallbackInstallerIntent(context: Context, apkFile: File) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
         }
-        context.startActivity(intent)
     }
 
     private fun openFollowingRedirects(initialUrl: String): HttpURLConnection {

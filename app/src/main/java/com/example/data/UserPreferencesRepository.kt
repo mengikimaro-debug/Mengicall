@@ -2,18 +2,23 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.mengiPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "mengicall_user_settings"
+    name = "mengicall_user_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 data class MengiPreferences(
@@ -27,7 +32,9 @@ data class MengiPreferences(
     val screenShieldEnabled: Boolean = false,
     val simSelectionMode: SimSelectionMode = SimSelectionMode.ASK_EVERY_TIME,
     val autoUpdateEnabled: Boolean = true,
-    val githubRepo: String = ""
+    val githubRepo: String = "",
+    val messagePopupViewEnabled: Boolean = true,
+    val preferMengitexApp: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -45,13 +52,21 @@ class UserPreferencesRepository(private val context: Context) {
         val HIDDEN_CALL_LOG_KEYS = stringSetPreferencesKey("hidden_call_log_keys")
         val AUTO_UPDATE_ENABLED = booleanPreferencesKey("auto_update_enabled")
         val GITHUB_REPO = stringPreferencesKey("github_repo_slug")
+        val MESSAGE_POPUP_VIEW = booleanPreferencesKey("message_popup_view_enabled")
+        val PREFER_MENGITEX_APP = booleanPreferencesKey("prefer_mengitex_app")
     }
 
-    val hiddenCallLogKeysFlow: Flow<Set<String>> = context.mengiPrefsDataStore.data.map { prefs ->
+    private val safeDataFlow: Flow<Preferences> = context.mengiPrefsDataStore.data
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(emptyPreferences())
+        }
+
+    val hiddenCallLogKeysFlow: Flow<Set<String>> = safeDataFlow.map { prefs ->
         prefs[Keys.HIDDEN_CALL_LOG_KEYS] ?: emptySet()
     }
 
-    val preferencesFlow: Flow<MengiPreferences> = context.mengiPrefsDataStore.data.map { prefs ->
+    val preferencesFlow: Flow<MengiPreferences> = safeDataFlow.map { prefs ->
         val simModeName = prefs[Keys.SIM_SELECTION_MODE]
         val simMode = runCatching {
             if (simModeName != null) SimSelectionMode.valueOf(simModeName) else SimSelectionMode.ASK_EVERY_TIME
@@ -68,11 +83,14 @@ class UserPreferencesRepository(private val context: Context) {
             screenShieldEnabled = prefs[Keys.SCREEN_SHIELD_ENABLED] ?: false,
             simSelectionMode = simMode,
             autoUpdateEnabled = prefs[Keys.AUTO_UPDATE_ENABLED] ?: true,
-            githubRepo = prefs[Keys.GITHUB_REPO] ?: ""
+            githubRepo = prefs[Keys.GITHUB_REPO] ?: "",
+            messagePopupViewEnabled = prefs[Keys.MESSAGE_POPUP_VIEW] ?: true,
+            preferMengitexApp = prefs[Keys.PREFER_MENGITEX_APP] ?: true
         )
     }
 
-    suspend fun getSnapshot(): MengiPreferences = preferencesFlow.first()
+    suspend fun getSnapshot(): MengiPreferences = runCatching { preferencesFlow.first() }
+        .getOrDefault(MengiPreferences())
 
     suspend fun setDarkMode(enabled: Boolean) {
         context.mengiPrefsDataStore.edit { it[Keys.DARK_MODE] = enabled }
@@ -118,6 +136,14 @@ class UserPreferencesRepository(private val context: Context) {
         context.mengiPrefsDataStore.edit { it[Keys.GITHUB_REPO] = repoSlug.trim() }
     }
 
+    suspend fun setMessagePopupViewEnabled(enabled: Boolean) {
+        context.mengiPrefsDataStore.edit { it[Keys.MESSAGE_POPUP_VIEW] = enabled }
+    }
+
+    suspend fun setPreferMengitexApp(enabled: Boolean) {
+        context.mengiPrefsDataStore.edit { it[Keys.PREFER_MENGITEX_APP] = enabled }
+    }
+
     suspend fun restoreFromBackup(restored: MengiPreferences) {
         context.mengiPrefsDataStore.edit { prefs ->
             prefs[Keys.DARK_MODE] = restored.isDarkMode
@@ -129,6 +155,8 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.HIGH_QUALITY_RECORDING] = restored.highQualityRecording
             prefs[Keys.SCREEN_SHIELD_ENABLED] = restored.screenShieldEnabled
             prefs[Keys.SIM_SELECTION_MODE] = restored.simSelectionMode.name
+            prefs[Keys.MESSAGE_POPUP_VIEW] = restored.messagePopupViewEnabled
+            prefs[Keys.PREFER_MENGITEX_APP] = restored.preferMengitexApp
         }
     }
 

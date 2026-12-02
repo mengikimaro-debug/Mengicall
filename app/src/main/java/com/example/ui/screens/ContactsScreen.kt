@@ -105,7 +105,10 @@ fun ContactsScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(emergencyContacts, key = { "em_${it.id}_${it.phoneNumber}" }) { em ->
+                            items(
+                                items = emergencyContacts.distinctBy { "${it.id}_${it.phoneNumber}" },
+                                key = { "em_${it.id}_${it.phoneNumber}" }
+                            ) { em ->
                                 EmergencyQuickChip(
                                     contact = em,
                                     onClick = { onCallContact(em) }
@@ -183,7 +186,10 @@ fun ContactsScreen(
                 )
             }
 
-            items(contacts, key = { "${it.id}_${it.phoneNumber}" }) { contact ->
+            items(
+                items = contacts.distinctBy { "${it.id}_${it.phoneNumber}" },
+                key = { "${it.id}_${it.phoneNumber}" }
+            ) { contact ->
                 val totalCalls = (listOf(contact.phoneNumber) + contact.extraPhoneNumbers)
                     .map { CryptoManager.normalizePhone(it) }
                     .distinct()

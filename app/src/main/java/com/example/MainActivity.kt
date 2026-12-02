@@ -18,6 +18,8 @@ import com.example.core.CallNotificationManager
 import com.example.telecom.CallSessionController
 import com.example.ui.MengiCallApp
 import com.example.ui.MengiCallViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -28,28 +30,33 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        runCatching { enableEdgeToEdge() }
         // Ensure FLAG_SECURE is cleared at startup so normal displays and streaming emulators render visibly
-        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        runCatching { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
         configureLockscreenVisibility(keepScreenOn = CallSessionController.session.value != null)
-        CallNotificationManager.ensureChannels(this)
+        runCatching { CallNotificationManager.ensureChannels(this) }
         handleIncomingIntent(intent)
 
         // Sync system bar appearance & privacy shield with user preferences
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.preferences.collect { prefs ->
-                    applyPrivacyScreenShield(prefs.screenShieldEnabled)
-                    val barStyle = if (prefs.isDarkMode) {
-                        androidx.activity.SystemBarStyle.dark(0xFF121417.toInt())
-                    } else {
-                        androidx.activity.SystemBarStyle.light(
-                            0xFFF3F1EC.toInt(),
-                            0xFF121417.toInt()
-                        )
+                viewModel.preferences
+                    .map { it.isDarkMode to it.screenShieldEnabled }
+                    .distinctUntilChanged()
+                    .collect { (isDarkMode, screenShieldEnabled) ->
+                        applyPrivacyScreenShield(screenShieldEnabled)
+                        val barStyle = if (isDarkMode) {
+                            androidx.activity.SystemBarStyle.dark(0xFF121417.toInt())
+                        } else {
+                            androidx.activity.SystemBarStyle.light(
+                                0xFFF3F1EC.toInt(),
+                                0xFF121417.toInt()
+                            )
+                        }
+                        runCatching {
+                            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                        }
                     }
-                    enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-                }
             }
         }
 
@@ -72,18 +79,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        CallSessionController.setAppInForeground(this, true)
+        runCatching { CallSessionController.setAppInForeground(this, true) }
     }
 
     override fun onResume() {
         super.onResume()
-        CallSessionController.setAppInForeground(this, true)
+        runCatching { CallSessionController.setAppInForeground(this, true) }
         viewModel.refreshDeviceData()
         viewModel.resumePendingUpdateInstallIfReady()
     }
 
     override fun onStop() {
-        CallSessionController.setAppInForeground(this, false)
+        runCatching { CallSessionController.setAppInForeground(this, false) }
         super.onStop()
     }
 
@@ -94,43 +101,49 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.getBooleanExtra(EXTRA_OPEN_CALL_POPUP, false)) {
-            configureLockscreenVisibility(keepScreenOn = true)
-            CallSessionController.setAppInForeground(this, true)
-            CallSessionController.expandToFullScreen(this)
-        }
-        val data = intent.data
-        if (data?.scheme == "tel") {
-            val number = data.schemeSpecificPart.orEmpty().trim()
-            if (number.isNotBlank()) {
-                initialDialNumber = number
+        runCatching {
+            if (intent.getBooleanExtra(EXTRA_OPEN_CALL_POPUP, false)) {
+                configureLockscreenVisibility(keepScreenOn = true)
+                CallSessionController.setAppInForeground(this, true)
+                CallSessionController.expandToFullScreen(this)
+            }
+            val data = intent.data
+            if (data?.scheme == "tel") {
+                val number = data.schemeSpecificPart.orEmpty().trim()
+                if (number.isNotBlank()) {
+                    initialDialNumber = number
+                }
             }
         }
     }
 
     private fun applyPrivacyScreenShield(enabled: Boolean) {
-        if (enabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        runCatching {
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
         }
     }
 
     private fun configureLockscreenVisibility(keepScreenOn: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
-        }
-        if (keepScreenOn) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
+            if (keepScreenOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
     }
 

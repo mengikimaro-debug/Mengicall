@@ -148,7 +148,10 @@ fun RecentScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(conversations, key = { it.normalizedPhone }) { conversation ->
+                items(
+                    items = conversations.distinctBy { it.normalizedPhone },
+                    key = { it.normalizedPhone }
+                ) { conversation ->
                     val isSaved = savedNormalizedPhones.contains(conversation.normalizedPhone)
                     val waPresence = whatsAppPresenceMap[conversation.normalizedPhone] ?: WhatsAppPresence()
                     CallConversationRowCard(

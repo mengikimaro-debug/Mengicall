@@ -40,54 +40,57 @@ object CallNotificationManager {
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val ringtoneUri = runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) }.getOrNull()
+            val ringtoneAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
 
-        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        val ringtoneAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
+            val incomingChannel = NotificationChannel(
+                CHANNEL_INCOMING_CALLS,
+                context.getString(R.string.channel_incoming_calls),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Single authoritative incoming call alert when MengiCall is in background or screen is locked"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0L, 420L, 260L, 420L)
+                if (ringtoneUri != null) {
+                    setSound(ringtoneUri, ringtoneAttributes)
+                }
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                runCatching { setBypassDnd(true) }
+            }
 
-        val incomingChannel = NotificationChannel(
-            CHANNEL_INCOMING_CALLS,
-            context.getString(R.string.channel_incoming_calls),
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Single authoritative incoming call alert when MengiCall is in background or screen is locked"
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0L, 420L, 260L, 420L)
-            setSound(ringtoneUri, ringtoneAttributes)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setBypassDnd(true)
+            val silentForegroundChannel = NotificationChannel(
+                CHANNEL_CALL_FOREGROUND_SILENT,
+                "Active Call Background Service",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Quiet status-bar indicator while MengiCall call screen is open (prevents duplicate popups)"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+
+            val activeChannel = NotificationChannel(
+                CHANNEL_ACTIVE_CALL,
+                context.getString(R.string.channel_active_calls),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Android system ongoing call pop-up and quick controls"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+
+            manager.createNotificationChannel(incomingChannel)
+            manager.createNotificationChannel(silentForegroundChannel)
+            manager.createNotificationChannel(activeChannel)
         }
-
-        val silentForegroundChannel = NotificationChannel(
-            CHANNEL_CALL_FOREGROUND_SILENT,
-            "Active Call Background Service",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Quiet status-bar indicator while MengiCall call screen is open (prevents duplicate popups)"
-            setSound(null, null)
-            enableVibration(false)
-            setShowBadge(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-
-        val activeChannel = NotificationChannel(
-            CHANNEL_ACTIVE_CALL,
-            context.getString(R.string.channel_active_calls),
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Android system ongoing call pop-up and quick controls"
-            setSound(null, null)
-            enableVibration(false)
-            setShowBadge(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-
-        manager.createNotificationChannel(incomingChannel)
-        manager.createNotificationChannel(silentForegroundChannel)
-        manager.createNotificationChannel(activeChannel)
     }
 
     private fun canPostNotifications(context: Context): Boolean {

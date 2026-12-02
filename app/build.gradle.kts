@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.mengicall.vkwzqx"
     minSdk = 24
     targetSdk = 36
-    versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
-    versionName = providers.gradleProperty("versionName").orNull?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 2
+    versionName = providers.gradleProperty("versionName").orNull?.takeIf { it.isNotBlank() } ?: "1.1.0"
 
     val githubRepo = providers.gradleProperty("githubRepo")
       .orElse(providers.environmentVariable("GITHUB_REPOSITORY"))

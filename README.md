@@ -45,20 +45,20 @@ Ili matoleo mapya ya APK yaweze kuji-install juu ya toleo la zamani moja kwa moj
 #### Njia A: Kupitia GitHub Actions Button (Rahisi Zaidi)
 1. Kwenye GitHub, fungua tab ya **Actions**.
 2. Chagua **Android Release APK Build & Publish**.
-3. Bonyeza **Run workflow**, andika toleo (mfano `1.0.0`), kisha bonyeza **Run workflow**.
-4. Subiri kama dakika 2–4; faili za **`MengiCall-v1.0.0-release.apk`** na **`SHA256SUMS.txt`** zitawekwa moja kwa moja kwenye sehemu ya **Releases**.
+3. Bonyeza **Run workflow**, andika toleo (mfano `1.1.0`), kisha bonyeza **Run workflow**.
+4. Subiri kama dakika 2–4; faili za **`MengiCall-v1.1.0-release.apk`** na **`SHA256SUMS.txt`** zitawekwa moja kwa moja kwenye sehemu ya **Releases**.
 
 #### Njia B: Kupitia Git Tag au GitHub Releases Page
-Tengeneza tag inayoanza na `v` (mfano `v1.0.0`):
+Tengeneza tag inayoanza na `v` (mfano `v1.1.0`):
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
-Au fungua **Releases -> Draft a new release**, weka tag `v1.0.0`, kisha bonyeza **Publish release**. GitHub Actions itaunganisha faili za APK na SHA-256 kiotomatiki kwenye Release hiyo.
+Au fungua **Releases -> Draft a new release**, weka tag `v1.1.0`, kisha bonyeza **Publish release**. GitHub Actions itaunganisha faili za APK na SHA-256 kiotomatiki kwenye Release hiyo.
 
 ### 4. Mfumo wa Automatic Update & Auto-Install ndani ya App
 - Kila APK inayotengenezwa na GitHub Actions inajua repository yako ya GitHub kiotomatiki (`BuildConfig.GITHUB_REPO`).
-- Mara tu unapotoa Release mpya kwenye GitHub (mfano `v1.0.1`), MengiCall inakagua kiotomatiki, inapakua APK mpya, inathibitisha `SHA256SUMS.txt`, na kuanzisha Android `PackageInstaller` yenyewe (kwenye Android 12+ inatumia `USER_ACTION_NOT_REQUIRED` kwa self-update ya moja kwa moja baada ya kuruhusu **"Allow from this source"** mara moja).
+- Mara tu unapotoa Release mpya kwenye GitHub (mfano `v1.1.1`), MengiCall inakagua kiotomatiki, inapakua APK mpya, inathibitisha `SHA256SUMS.txt`, na kuanzisha Android `PackageInstaller` yenyewe (kwenye Android 12+ inatumia `USER_ACTION_NOT_REQUIRED` kwa self-update ya moja kwa moja baada ya kuruhusu **"Allow from this source"** mara moja).
 
 ---
 
@@ -69,7 +69,7 @@ export KEYSTORE_PATH=/path/to/my-upload-key.jks
 export STORE_PASSWORD=your_store_password
 export KEY_PASSWORD=your_key_password
 
-gradle :app:assembleRelease -PversionName=1.0.0 -PversionCode=1
+gradle :app:assembleRelease -PversionName=1.1.0 -PversionCode=2
 ```
 
 Output:

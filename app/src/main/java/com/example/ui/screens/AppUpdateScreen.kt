@@ -229,7 +229,7 @@ fun AppUpdateScreenContent(
                         }
 
                         Text(
-                            text = "Installed version v${BuildConfig.VERSION_NAME}",
+                            text = "Installed version v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.SemiBold
                             ),

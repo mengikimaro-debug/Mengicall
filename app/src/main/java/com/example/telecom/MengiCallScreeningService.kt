@@ -26,48 +26,52 @@ class MengiCallScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
         val number = callDetails.handle?.schemeSpecificPart.orEmpty()
         serviceScope.launch {
-            val prefs = UserPreferencesRepository(applicationContext).getSnapshot()
-            val repo = MengiRepository(MengiDatabase.getInstance(applicationContext))
+            try {
+                val prefs = UserPreferencesRepository(applicationContext).getSnapshot()
+                val repo = MengiRepository(MengiDatabase.getInstance(applicationContext))
 
-            // 1. Automatically expire any 3-hour blocks whose timer has finished
-            repo.purgeExpiredBlocks()
+                // 1. Automatically expire any 3-hour blocks whose timer has finished
+                repo.purgeExpiredBlocks()
 
-            // 2. Check active manual or 3-hour auto-blocks
-            val isExplicitlyBlocked = repo.isNumberBlocked(number)
+                // 2. Check active manual or 3-hour auto-blocks
+                val isExplicitlyBlocked = repo.isNumberBlocked(number)
 
-            // 3. Evaluate 5-call automatic 3-hour block rule
-            var triggeredFiveCallBlock = false
-            if (!isExplicitlyBlocked && prefs.autoBlockFiveCallsEnabled && number.isNotBlank()) {
-                val result = repo.recordIncomingAttemptAndEvaluateAutoBlock(phoneNumber = number)
-                triggeredFiveCallBlock = result.triggeredAutoBlock
+                // 3. Evaluate 5-call automatic 3-hour block rule
+                var triggeredFiveCallBlock = false
+                if (!isExplicitlyBlocked && prefs.autoBlockFiveCallsEnabled && number.isNotBlank()) {
+                    val result = repo.recordIncomingAttemptAndEvaluateAutoBlock(phoneNumber = number)
+                    triggeredFiveCallBlock = result.triggeredAutoBlock
+                }
+
+                // 4. Evaluate unknown caller protection
+                val isKnownCaller = number.isNotBlank() && (
+                    repo.isKnownInVault(number) ||
+                        DeviceTelecomSync.isNumberInDeviceContacts(applicationContext, number)
+                    )
+                val shouldBlockUnknown = !isExplicitlyBlocked && !triggeredFiveCallBlock &&
+                    prefs.autoBlockUnknown && !isKnownCaller
+
+                val shouldDisallow = isExplicitlyBlocked || triggeredFiveCallBlock || shouldBlockUnknown
+                if (shouldDisallow && !triggeredFiveCallBlock) {
+                    repo.logCall(
+                        callerName = if (isExplicitlyBlocked) "Blocked Number" else "Unknown Caller",
+                        phoneNumber = number.ifBlank { "Private Number" },
+                        direction = CallDirection.BLOCKED,
+                        durationSec = 0L
+                    )
+                }
+
+                val response = CallResponse.Builder()
+                    .setDisallowCall(shouldDisallow)
+                    .setRejectCall(shouldDisallow)
+                    .setSkipCallLog(false)
+                    .setSkipNotification(shouldDisallow)
+                    .build()
+
+                respondToCall(callDetails, response)
+            } catch (_: Throwable) {
+                runCatching { respondToCall(callDetails, CallResponse.Builder().build()) }
             }
-
-            // 4. Evaluate unknown caller protection
-            val isKnownCaller = number.isNotBlank() && (
-                repo.isKnownInVault(number) ||
-                    DeviceTelecomSync.isNumberInDeviceContacts(applicationContext, number)
-                )
-            val shouldBlockUnknown = !isExplicitlyBlocked && !triggeredFiveCallBlock &&
-                prefs.autoBlockUnknown && !isKnownCaller
-
-            val shouldDisallow = isExplicitlyBlocked || triggeredFiveCallBlock || shouldBlockUnknown
-            if (shouldDisallow && !triggeredFiveCallBlock) {
-                repo.logCall(
-                    callerName = if (isExplicitlyBlocked) "Blocked Number" else "Unknown Caller",
-                    phoneNumber = number.ifBlank { "Private Number" },
-                    direction = CallDirection.BLOCKED,
-                    durationSec = 0L
-                )
-            }
-
-            val response = CallResponse.Builder()
-                .setDisallowCall(shouldDisallow)
-                .setRejectCall(shouldDisallow)
-                .setSkipCallLog(false)
-                .setSkipNotification(shouldDisallow)
-                .build()
-
-            respondToCall(callDetails, response)
         }
     }
 }

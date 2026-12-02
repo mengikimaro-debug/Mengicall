@@ -188,7 +188,7 @@ fun PremiumDialpadContent(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(
-                                items = callLogMatches,
+                                items = callLogMatches.distinctBy { it.normalizedPhone },
                                 key = { "dial_hist_${it.normalizedPhone}" }
                             ) { group ->
                                 DialpadCallHistoryMatchRow(
@@ -199,7 +199,7 @@ fun PremiumDialpadContent(
                             }
 
                             items(
-                                items = extraContactMatches.take(4),
+                                items = extraContactMatches.distinctBy { "${it.id}_${it.phoneNumber}" }.take(4),
                                 key = { "dial_contact_${it.id}_${it.phoneNumber}" }
                             ) { match ->
                                 NextGenGlassCard(

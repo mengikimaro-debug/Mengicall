@@ -1,25 +1,31 @@
 package com.example.data
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.ActivityOptions
 import android.content.ContentProviderOperation
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.Telephony
 import android.telephony.SubscriptionManager
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.example.core.CryptoManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * Real Android WhatsApp / WhatsApp Business registration status for a phone number,
@@ -33,6 +39,18 @@ data class WhatsAppPresence(
     val whatsAppInternationalDigits: String? = null
 ) {
     val hasAny: Boolean get() = hasWhatsApp || hasWhatsAppBusiness
+}
+
+/**
+ * Real device link status for Mengitex companion messaging + Android System default SMS app.
+ */
+data class MessagingLinkStatus(
+    val mengitexPackage: String? = null,
+    val mengitexAppName: String? = null,
+    val defaultSmsPackage: String? = null,
+    val defaultSmsAppName: String? = null
+) {
+    val isMengitexInstalled: Boolean get() = !mengitexPackage.isNullOrBlank()
 }
 
 /**
@@ -446,16 +464,55 @@ object DeviceTelecomSync {
         }
     }
 
+    private val KNOWN_MENGITEX_PACKAGES = listOf(
+        "com.mengitex",
+        "com.mengitex.app",
+        "com.mengitex.sms",
+        "com.aistudio.mengitex"
+    )
+
+    private tailrec fun findActivity(context: Context): Activity? = when (context) {
+        is Activity -> context
+        is ContextWrapper -> findActivity(context.baseContext)
+        else -> null
+    }
+
+    private fun resolveAppLabel(context: Context, packageName: String): String? {
+        return try {
+            val pm = context.packageManager
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            pm.getApplicationLabel(appInfo)?.toString()?.takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /**
-     * Automatically detects Mengitex if installed on the device (via Play-compliant Android intent
-     * resolution over smsto:/sms:/SEND intents — no broad package permissions needed).
+     * Automatically detects Mengitex if installed on the device via Play-compliant Android
+     * `<queries>` intent resolution (smsto:, sms:, mmsto:, mms:, mengitex:, SEND, LAUNCHER)
+     * plus well-known Mengitex package identifiers.
      */
-    private fun findMengitexPackage(context: Context): String? {
+    fun findMengitexPackage(context: Context): String? {
+        for (knownPkg in KNOWN_MENGITEX_PACKAGES) {
+            if (knownPkg != context.packageName && isPackageInstalled(context, knownPkg)) {
+                return knownPkg
+            }
+        }
+
         val pm = context.packageManager
         val probeIntents = listOf(
             Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("mengitex:")),
             Intent(Intent.ACTION_VIEW, Uri.parse("sms:")),
-            Intent(Intent.ACTION_SEND).apply { type = "text/plain" }
+            Intent(Intent.ACTION_VIEW, Uri.parse("mengitex://")),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("mmsto:")),
+            Intent(Intent.ACTION_SEND).apply { type = "text/plain" },
+            Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
         )
         for (probe in probeIntents) {
             val resolved = runCatching {
@@ -485,58 +542,228 @@ object DeviceTelecomSync {
     }
 
     /**
-     * Hands messaging off directly and automatically to the Android System:
-     * - Automatically works with Mengitex when installed on the device.
-     * - Otherwise automatically opens whatever default Messages / SMS app is active on the phone
-     *   using standard Android System ACTION_SENDTO (smsto:) / ACTION_VIEW (sms:) intents.
+     * Inspects live Mengitex installation + Android System default SMS package status.
+     */
+    fun inspectMessagingLinkStatus(context: Context): MessagingLinkStatus {
+        val mengitexPkg = findMengitexPackage(context)
+        val mengitexName = mengitexPkg?.let { resolveAppLabel(context, it) ?: "Mengitex" }
+        val defaultSmsPkg = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() && it != context.packageName }
+        val defaultSmsName = defaultSmsPkg?.let { resolveAppLabel(context, it) }
+        return MessagingLinkStatus(
+            mengitexPackage = mengitexPkg,
+            mengitexAppName = mengitexName,
+            defaultSmsPackage = defaultSmsPkg,
+            defaultSmsAppName = defaultSmsName
+        )
+    }
+
+    /**
+     * Computes balanced floating Pop-up View window coordinates (Rect in screen pixels)
+     * so external Messages / Mengitex launches directly as a floating pop-up window over MengiCall.
+     */
+    private fun computePopupViewBounds(context: Context): Rect {
+        val (screenW, screenH) = try {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val b = wm.currentWindowMetrics.bounds
+                b.width() to b.height()
+            } else {
+                val dm = context.resources.displayMetrics
+                dm.widthPixels to dm.heightPixels
+            }
+        } catch (_: Throwable) {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+
+        val safeW = screenW.coerceAtLeast(720)
+        val safeH = screenH.coerceAtLeast(1080)
+        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val maxTabletPopupW = (440f * density).roundToInt()
+        val popupW = minOf((safeW * 0.88f).roundToInt(), maxTabletPopupW).coerceAtLeast(480)
+        val popupH = (safeH * 0.64f).roundToInt().coerceAtLeast(640)
+
+        // Position slightly toward the top-right on wide displays, centered cleanly on phones
+        val left = if (safeW > maxTabletPopupW + (48f * density).roundToInt()) {
+            (safeW - popupW - (24f * density).roundToInt()).coerceAtLeast(0)
+        } else {
+            ((safeW - popupW) / 2).coerceAtLeast(0)
+        }
+        val top = (safeH * 0.11f).roundToInt().coerceAtLeast(48)
+        val right = (left + popupW).coerceAtMost(safeW)
+        val bottom = (top + popupH).coerceAtMost(safeH - (24f * density).roundToInt())
+        return Rect(left, top, right, bottom)
+    }
+
+    /**
+     * Builds Android multi-window / Samsung One UI Pop-up View ActivityOptions bundle.
+     * WindowConfiguration.WINDOWING_MODE_FREEFORM = 5.
+     */
+    @SuppressLint("PrivateApi")
+    private fun buildPopupWindowOptionsBundle(
+        context: Context,
+        bounds: Rect,
+        applyFreeformMode: Boolean
+    ): Bundle? {
+        return try {
+            val options = ActivityOptions.makeBasic()
+            options.setLaunchBounds(bounds)
+            if (applyFreeformMode) {
+                // Standard Android ActivityOptions.setLaunchWindowingMode(WINDOWING_MODE_FREEFORM = 5)
+                runCatching {
+                    val m = ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                    m.invoke(options, 5)
+                }
+                // Samsung One UI extension if available on Galaxy devices
+                runCatching {
+                    val sem = ActivityOptions::class.java.getMethod("semSetLaunchWindowingMode", Int::class.javaPrimitiveType)
+                    sem.invoke(options, 5)
+                }
+            }
+            options.toBundle()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Launches an external Intent directly in Pop-up View (Freeform / Multi-Window) when enabled,
+     * with clean fallbacks so it works reliably across Samsung One UI, tablets/foldables, and all Android phones.
+     */
+    private fun launchExternalActivity(
+        context: Context,
+        baseIntent: Intent,
+        launchInPopupView: Boolean
+    ): Boolean {
+        val callerActivity = findActivity(context)
+        val launcherContext: Context = callerActivity ?: context
+
+        fun cloneWithFlags(flagsValue: Int): Intent = Intent(baseIntent).apply {
+            flags = flagsValue
+        }
+
+        if (launchInPopupView) {
+            val bounds = computePopupViewBounds(launcherContext)
+            val popupFlags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+
+            // Tier 1: Freeform Windowing Mode (5) + LaunchBounds + LAUNCH_ADJACENT
+            val freeformBundle = buildPopupWindowOptionsBundle(launcherContext, bounds, applyFreeformMode = true)
+            if (freeformBundle != null) {
+                try {
+                    launcherContext.startActivity(cloneWithFlags(popupFlags), freeformBundle)
+                    return true
+                } catch (_: Throwable) {
+                    // Fall through to standard public launchBounds
+                }
+            }
+
+            // Tier 2: Standard public ActivityOptions.setLaunchBounds + LAUNCH_ADJACENT
+            val publicBoundsBundle = buildPopupWindowOptionsBundle(launcherContext, bounds, applyFreeformMode = false)
+            if (publicBoundsBundle != null) {
+                try {
+                    launcherContext.startActivity(cloneWithFlags(popupFlags), publicBoundsBundle)
+                    return true
+                } catch (_: Throwable) {
+                    // Fall through to adjacent multi-window flags
+                }
+            }
+
+            // Tier 3: Multi-window adjacent launch flags without custom bounds
+            try {
+                launcherContext.startActivity(
+                    cloneWithFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                )
+                return true
+            } catch (_: Throwable) {
+                // Fall through to standard external task launch
+            }
+        }
+
+        // Tier 4: Standard external launch directly into Messages / Mengitex app
+        return try {
+            launcherContext.startActivity(cloneWithFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Opens the external Messaging app directly (NEVER inside the Call app) and requests
+     * Android System Pop-up View (floating window) by default:
+     * - Automatically links with Mengitex when installed & preferred.
+     * - Otherwise automatically opens the Android System default Messages / SMS app.
      */
     fun openSystemMessagingApp(
         context: Context,
         phoneNumber: String,
-        initialText: String = ""
+        initialText: String = "",
+        launchInPopupView: Boolean = true,
+        preferMengitex: Boolean = true
     ): Boolean {
         val cleaned = phoneNumber.trim()
         val encodedNumber = Uri.encode(cleaned)
-        val mengitexPkg = findMengitexPackage(context)
-        val defaultSmsPkg = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() && it != context.packageName }
+        val linkStatus = inspectMessagingLinkStatus(context)
+        val mengitexPkg = linkStatus.mengitexPackage
+        val defaultSmsPkg = linkStatus.defaultSmsPackage
 
-        fun buildSmsIntent(action: String, scheme: String, targetPackage: String?): Intent {
-            return Intent(action, Uri.parse("$scheme:$encodedNumber")).apply {
-                putExtra("address", cleaned)
-                if (initialText.isNotBlank()) {
-                    putExtra("sms_body", initialText)
-                    putExtra(Intent.EXTRA_TEXT, initialText)
-                }
-                if (!targetPackage.isNullOrBlank()) {
-                    setPackage(targetPackage)
-                }
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        fun applyRecipientExtras(intent: Intent) {
+            intent.putExtra("address", cleaned)
+            intent.putExtra("phone", cleaned)
+            intent.putExtra("phone_number", cleaned)
+            intent.putExtra(Intent.EXTRA_PHONE_NUMBER, cleaned)
+            intent.putExtra("mengicall_linked", true)
+            if (initialText.isNotBlank()) {
+                intent.putExtra("sms_body", initialText)
+                intent.putExtra(Intent.EXTRA_TEXT, initialText)
             }
         }
 
-        // 1. If Mengitex is installed on the phone, launch it directly with standard SMS/text handoff
-        if (!mengitexPkg.isNullOrBlank()) {
-            val mengitexCandidates = listOf(
-                buildSmsIntent(Intent.ACTION_SENDTO, "smsto", mengitexPkg),
-                buildSmsIntent(Intent.ACTION_VIEW, "sms", mengitexPkg),
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    setPackage(mengitexPkg)
-                    putExtra("address", cleaned)
-                    putExtra(Intent.EXTRA_PHONE_NUMBER, cleaned)
-                    if (initialText.isNotBlank()) {
-                        putExtra(Intent.EXTRA_TEXT, initialText)
-                        putExtra("sms_body", initialText)
-                    }
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        fun buildSmsIntent(action: String, scheme: String, targetPackage: String?): Intent {
+            return Intent(action, Uri.parse("$scheme:$encodedNumber")).apply {
+                applyRecipientExtras(this)
+                if (!targetPackage.isNullOrBlank()) {
+                    setPackage(targetPackage)
                 }
-            )
-            for (intent in mengitexCandidates) {
+            }
+        }
+
+        fun buildMengitexCandidates(pkg: String): List<Intent> = buildList {
+            add(buildSmsIntent(Intent.ACTION_SENDTO, "smsto", pkg))
+            add(buildSmsIntent(Intent.ACTION_VIEW, "sms", pkg))
+            val mengitexDeepUri = buildString {
+                append("mengitex://chat?phone=").append(encodedNumber)
+                if (initialText.isNotBlank()) {
+                    append("&text=").append(Uri.encode(initialText))
+                }
+            }
+            add(Intent(Intent.ACTION_VIEW, Uri.parse(mengitexDeepUri)).apply {
+                setPackage(pkg)
+                applyRecipientExtras(this)
+            })
+            add(buildSmsIntent(Intent.ACTION_SENDTO, "mengitex", pkg))
+            add(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                setPackage(pkg)
+                applyRecipientExtras(this)
+            })
+            context.packageManager.getLaunchIntentForPackage(pkg)?.let { launchIntent ->
+                applyRecipientExtras(launchIntent)
+                add(launchIntent)
+            }
+        }
+
+        // 1. If Mengitex is installed and linked, open Mengitex directly in Pop-up View
+        if (preferMengitex && !mengitexPkg.isNullOrBlank()) {
+            for (intent in buildMengitexCandidates(mengitexPkg)) {
                 try {
-                    if (intent.resolveActivity(context.packageManager) != null) {
-                        context.startActivity(intent)
+                    if (intent.resolveActivity(context.packageManager) != null &&
+                        launchExternalActivity(context, intent, launchInPopupView)
+                    ) {
                         return true
                     }
                 } catch (_: Throwable) {
@@ -545,7 +772,7 @@ object DeviceTelecomSync {
             }
         }
 
-        // 2. Automatic Android System default Messages / SMS app handoff
+        // 2. Automatic Android System default Messages / SMS app handoff directly in Pop-up View
         val systemCandidates = buildList {
             if (!defaultSmsPkg.isNullOrBlank()) {
                 add(buildSmsIntent(Intent.ACTION_SENDTO, "smsto", defaultSmsPkg))
@@ -553,17 +780,38 @@ object DeviceTelecomSync {
             }
             add(buildSmsIntent(Intent.ACTION_SENDTO, "smsto", null))
             add(buildSmsIntent(Intent.ACTION_VIEW, "sms", null))
+            // Secondary Mengitex fallback if default SMS app was missing or failed
+            if (!mengitexPkg.isNullOrBlank()) {
+                addAll(buildMengitexCandidates(mengitexPkg))
+            }
         }
 
         for (intent in systemCandidates) {
             try {
-                context.startActivity(intent)
-                return true
+                if (intent.resolveActivity(context.packageManager) != null &&
+                    launchExternalActivity(context, intent, launchInPopupView)
+                ) {
+                    return true
+                }
             } catch (_: Throwable) {
                 // Continue to next automatic Android System fallback
             }
         }
         return false
+    }
+
+    /**
+     * Opens Mengitex directly in Pop-up View (without requiring a recipient phone number).
+     */
+    fun openMengitexDirect(
+        context: Context,
+        launchInPopupView: Boolean = true
+    ): Boolean {
+        val pkg = findMengitexPackage(context) ?: return false
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+            ?: Intent(Intent.ACTION_VIEW, Uri.parse("mengitex://")).setPackage(pkg)
+        launchIntent.putExtra("mengicall_linked", true)
+        return launchExternalActivity(context, launchIntent, launchInPopupView)
     }
 
     fun isPackageInstalled(context: Context, packageName: String): Boolean {

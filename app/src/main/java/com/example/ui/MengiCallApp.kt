@@ -140,6 +140,7 @@ fun MengiCallApp(
     val dialMatches by viewModel.dialMatches.collectAsStateWithLifecycle()
     val dialCallLogMatches by viewModel.dialCallLogMatches.collectAsStateWithLifecycle()
     val simLines by viewModel.simLines.collectAsStateWithLifecycle()
+    val messagingLinkStatus by viewModel.messagingLinkStatus.collectAsStateWithLifecycle()
     val pendingCallRequest by viewModel.pendingCallRequest.collectAsStateWithLifecycle()
     val blockedNumbers by viewModel.blockedNumbers.collectAsStateWithLifecycle()
     val nowMillis by viewModel.nowMillis.collectAsStateWithLifecycle()
@@ -203,14 +204,17 @@ fun MengiCallApp(
         viewModel.refreshDeviceData()
         val missing = AndroidAuthorityManager.getMissingRuntimePermissions(context)
         if (missing.isNotEmpty()) {
-            corePermissionsLauncher.launch(missing)
+            runCatching { corePermissionsLauncher.launch(missing) }
         }
     }
 
     fun requestCoreTelecomPermissions() {
         val missing = AndroidAuthorityManager.getMissingRuntimePermissions(context)
         if (missing.isNotEmpty()) {
-            corePermissionsLauncher.launch(missing)
+            val launched = runCatching { corePermissionsLauncher.launch(missing) }.isSuccess
+            if (!launched) {
+                AndroidAuthorityManager.openAppDetailsSettings(context)
+            }
         } else {
             AndroidAuthorityManager.openAppDetailsSettings(context)
         }
@@ -223,15 +227,22 @@ fun MengiCallApp(
             hasRequestedSystemPermissions = true
             val dialerIntent = if (!CallSessionController.isDefaultDialer(context)) {
                 CallSessionController.createDefaultDialerRequestIntent(context)
+                    ?.takeIf { intent ->
+                        runCatching { intent.resolveActivity(context.packageManager) != null }
+                            .getOrDefault(true)
+                    }
             } else {
                 null
             }
-            if (dialerIntent != null) {
-                roleRequestLauncher.launch(dialerIntent)
+            val roleLaunched = if (dialerIntent != null) {
+                runCatching { roleRequestLauncher.launch(dialerIntent) }.isSuccess
             } else {
+                false
+            }
+            if (!roleLaunched) {
                 val missing = AndroidAuthorityManager.getMissingRuntimePermissions(context)
                 if (missing.isNotEmpty()) {
-                    corePermissionsLauncher.launch(missing)
+                    runCatching { corePermissionsLauncher.launch(missing) }
                 }
             }
         }
@@ -319,9 +330,13 @@ fun MengiCallApp(
                             updateState = updateState,
                             onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
                             onAllowInstallPermission = {
-                                context.startActivity(
-                                    GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
-                                )
+                                runCatching {
+                                    context.startActivity(
+                                        GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
+                                    )
+                                }.onFailure {
+                                    AndroidAuthorityManager.openAppDetailsSettings(context)
+                                }
                             }
                         )
                     }
@@ -524,11 +539,15 @@ fun MengiCallApp(
                     SettingsAndVaultSheetContent(
                         preferences = prefs,
                         blockedNumbers = blockedNumbers,
+                        messagingLinkStatus = messagingLinkStatus,
                         nowMillis = nowMillis,
                         onToggleAutoBlockUnknown = viewModel::setAutoBlockUnknown,
                         onToggleAutoBlockFiveCalls = viewModel::setAutoBlockFiveCallsEnabled,
                         onTogglePopupStaysPopup = viewModel::setPopupStaysPopup,
                         onToggleScreenShield = viewModel::setScreenShieldEnabled,
+                        onToggleMessagePopupView = viewModel::setMessagePopupViewEnabled,
+                        onTogglePreferMengitex = viewModel::setPreferMengitexApp,
+                        onOpenMengitex = { viewModel.openMengitexDirect(context) },
                         onBlockManualNumber = { num -> viewModel.blockNumber(num) },
                         onUnblockNumber = viewModel::unblockNumber
                     )
@@ -584,9 +603,13 @@ fun MengiCallApp(
                         onCheckNow = viewModel::checkForAppUpdatesNow,
                         onInstallReleaseNow = viewModel::installReleaseNow,
                         onRequestInstallPermission = {
-                            context.startActivity(
-                                GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
-                            )
+                            runCatching {
+                                context.startActivity(
+                                    GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
+                                )
+                            }.onFailure {
+                                AndroidAuthorityManager.openAppDetailsSettings(context)
+                            }
                         }
                     )
                 }
@@ -701,7 +724,7 @@ fun MengiCallApp(
                         onSwapCalls = { CallSessionController.swapCalls(context) },
                         onDisconnectParticipant = { id -> CallSessionController.disconnectParticipant(context, id) },
                         onRequestContactsPermission = {
-                            readContactsLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            runCatching { readContactsLauncher.launch(Manifest.permission.READ_CONTACTS) }
                         },
                         onRefreshContacts = { viewModel.refreshDeviceData() },
                         onOpenMessage = {
@@ -768,6 +791,7 @@ fun MengiCallApp(
                     viewModel.initiateCall(phone, name, explicitSimSlot = slot)
                 },
                 onOpenMessage = { phone, _ ->
+                    activeConversationPopup = null
                     viewModel.openSystemSmsDirectly(
                         phoneNumber = phone,
                         launchContext = context
@@ -846,6 +870,7 @@ fun MengiCallApp(
                         viewModel.initiateCall(phone, name, explicitSimSlot = slot)
                     },
                     onOpenMessage = { phone, _ ->
+                        activeCallerDetail = null
                         viewModel.openSystemSmsDirectly(
                             phoneNumber = phone,
                             launchContext = context

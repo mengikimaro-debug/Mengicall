@@ -35,7 +35,19 @@ abstract class MengiDatabase : RoomDatabase() {
 
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE encrypted_call_logs ADD COLUMN simSlot INTEGER")
+                var hasSimSlot = false
+                db.query("PRAGMA table_info(encrypted_call_logs)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0 && cursor.getString(nameIdx) == "simSlot") {
+                            hasSimSlot = true
+                            break
+                        }
+                    }
+                }
+                if (!hasSimSlot) {
+                    db.execSQL("ALTER TABLE encrypted_call_logs ADD COLUMN simSlot INTEGER")
+                }
             }
         }
 

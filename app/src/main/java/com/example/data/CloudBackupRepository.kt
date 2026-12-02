@@ -17,6 +17,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -78,18 +79,37 @@ data class CloudVaultBackup(
  */
 class CloudBackupRepository(private val appContext: Context) {
 
-    private val auth: FirebaseAuth by lazy { Firebase.auth }
+    private fun safeAuth(): FirebaseAuth? {
+        return runCatching {
+            if (FirebaseApp.getApps(appContext).isEmpty()) {
+                FirebaseApp.initializeApp(appContext)
+            }
+            Firebase.auth
+        }.getOrNull()
+    }
 
-    private val firestore: FirebaseFirestore by lazy {
-        val dbId = appContext.getString(R.string.firestore_database_id)
-        FirebaseFirestore.getInstance(dbId)
+    private fun safeFirestore(): FirebaseFirestore? {
+        return runCatching {
+            if (FirebaseApp.getApps(appContext).isEmpty()) {
+                FirebaseApp.initializeApp(appContext)
+            }
+            val dbId = appContext.getString(R.string.firestore_database_id)
+            if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId)
+            else FirebaseFirestore.getInstance()
+        }.getOrNull()
     }
 
     private val secureRandom = SecureRandom()
 
     val currentUserFlow: Flow<CloudUser?> = callbackFlow {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            val user = firebaseAuth.currentUser
+        val firebaseAuth = safeAuth()
+        if (firebaseAuth == null) {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
+        }
+        val listener = FirebaseAuth.AuthStateListener { authInstance ->
+            val user = runCatching { authInstance.currentUser }.getOrNull()
             trySend(
                 user?.let {
                     CloudUser(
@@ -100,22 +120,33 @@ class CloudBackupRepository(private val appContext: Context) {
                 }
             )
         }
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
+        val registered = runCatching {
+            firebaseAuth.addAuthStateListener(listener)
+        }.isSuccess
+        if (!registered) {
+            trySend(null)
+        }
+        awaitClose {
+            if (registered) {
+                runCatching { firebaseAuth.removeAuthStateListener(listener) }
+            }
+        }
     }
 
     private fun requireUserId(): String =
-        auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+        safeAuth()?.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Please sign in with Google to use Cloud Backup & Restore.")
 
     private fun userBackupsPath(uid: String): String = "users/$uid/vaultBackups"
 
     fun observeCloudBackups(uid: String): Flow<List<CloudVaultBackup>> {
-        if (uid.isBlank() || auth.currentUser?.uid != uid) {
+        val firebaseAuth = safeAuth()
+        val db = safeFirestore()
+        if (uid.isBlank() || firebaseAuth == null || db == null || firebaseAuth.currentUser?.uid != uid) {
             return flowOf(emptyList())
         }
         val path = userBackupsPath(uid)
-        return firestore.collection(path)
+        return db.collection(path)
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(20)
             .snapshots()
@@ -180,7 +211,9 @@ class CloudBackupRepository(private val appContext: Context) {
         )
 
         return try {
-            firestore.document(path).set(data).await()
+            val db = safeFirestore()
+                ?: return Result.failure(IllegalStateException("Cloud backup service is not ready on this device."))
+            db.document(path).set(data).await()
             Result.success(backupId)
         } catch (e: CancellationException) {
             throw e
@@ -200,7 +233,9 @@ class CloudBackupRepository(private val appContext: Context) {
         if (cleanId.isBlank()) return Result.failure(IllegalArgumentException("Invalid backup ID"))
         val path = "${userBackupsPath(uid)}/$cleanId"
         return try {
-            firestore.document(path).delete().await()
+            val db = safeFirestore()
+                ?: return Result.failure(IllegalStateException("Cloud backup service is not ready on this device."))
+            db.document(path).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -215,7 +250,12 @@ class CloudBackupRepository(private val appContext: Context) {
      */
     suspend fun signInWithGoogle(activityContext: Context): Result<CloudUser> {
         return try {
-            val webClientId = appContext.getString(R.string.default_web_client_id)
+            val firebaseAuth = safeAuth()
+                ?: return Result.failure(IllegalStateException("Cloud sign-in is unavailable on this device."))
+            val webClientId = appContext.getString(R.string.default_web_client_id).trim()
+            if (webClientId.isBlank()) {
+                return Result.failure(IllegalStateException("Google Sign-In client ID is not configured."))
+            }
             val credentialManager = CredentialManager.create(activityContext)
             val googleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
             val request = GetCredentialRequest.Builder()
@@ -232,7 +272,7 @@ class CloudBackupRepository(private val appContext: Context) {
             ) {
                 val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
                 val firebaseCred = GoogleAuthProvider.getCredential(googleIdToken, null)
-                val authResult = auth.signInWithCredential(firebaseCred).await()
+                val authResult = firebaseAuth.signInWithCredential(firebaseCred).await()
                 val user = authResult.user
                     ?: return Result.failure(IllegalStateException("Google Sign-In returned empty user"))
                 Result.success(
@@ -260,9 +300,11 @@ class CloudBackupRepository(private val appContext: Context) {
      * Silent auto-sign-in attempt for returning users using GetGoogleIdOption in its own request.
      */
     suspend fun trySilentGoogleSignIn(activityContext: Context): Result<CloudUser?> {
-        if (auth.currentUser != null) return Result.success(null)
+        val firebaseAuth = safeAuth() ?: return Result.success(null)
+        if (firebaseAuth.currentUser != null) return Result.success(null)
         return try {
-            val webClientId = appContext.getString(R.string.default_web_client_id)
+            val webClientId = appContext.getString(R.string.default_web_client_id).trim()
+            if (webClientId.isBlank()) return Result.success(null)
             val credentialManager = CredentialManager.create(activityContext)
             val option = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
@@ -278,7 +320,7 @@ class CloudBackupRepository(private val appContext: Context) {
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
             ) {
                 val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
-                val authResult = auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+                val authResult = firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
                 val user = authResult.user
                 Result.success(
                     user?.let {
@@ -299,7 +341,7 @@ class CloudBackupRepository(private val appContext: Context) {
 
     suspend fun signOut(activityContext: Context) {
         withContext(NonCancellable) {
-            runCatching { auth.signOut() }
+            runCatching { safeAuth()?.signOut() }
             runCatching {
                 CredentialManager.create(activityContext)
                     .clearCredentialState(ClearCredentialStateRequest())
@@ -318,7 +360,7 @@ class CloudBackupRepository(private val appContext: Context) {
         operationType: FirestoreOperationType,
         path: String
     ) {
-        val user = auth.currentUser
+        val user = runCatching { safeAuth()?.currentUser }.getOrNull()
         val json = JSONObject().apply {
             put("error", error.message ?: error.javaClass.simpleName)
             put("operationType", operationType.name.lowercase())

@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 1.0.0)"
+        description: "Release version name (e.g. 1.1.0)"
         required: true
-        default: "1.0.0"
+        default: "1.1.0"
         type: string
       version_code:
         description: "Android versionCode (optional; defaults to GitHub run number)"
@@ -83,7 +83,7 @@ jobs:
 
           VERSION_NAME="${RAW_TAG#v}"
           if [ -z "$VERSION_NAME" ]; then
-            VERSION_NAME="1.0.0"
+            VERSION_NAME="1.1.0"
           fi
 
           if [ "${{ github.event_name }}" = "release" ] || [ "${{ github.event_name }}" = "push" ]; then
@@ -99,8 +99,8 @@ jobs:
             VERSION_CODE="${{ github.run_number }}"
           fi
 
-          if [ -z "$VERSION_CODE" ] || [ "$VERSION_CODE" -lt 1 ]; then
-            VERSION_CODE="1"
+          if [ -z "$VERSION_CODE" ] || [ "$VERSION_CODE" -lt 2 ]; then
+            VERSION_CODE="2"
           fi
 
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"

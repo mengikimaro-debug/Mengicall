@@ -62,6 +62,9 @@
     <string name="screen_shield_title">Block Screenshots</string>
     <string name="vibration_title">Vibration</string>
     <string name="popup_mode_title">Keep Calls in Pop-up</string>
+    <string name="message_popup_view_title">Messages in Pop-up View</string>
+    <string name="prefer_mengitex_title">Link with Mengitex</string>
+    <string name="mengitex_link_title">Mengitex Link</string>
     <string name="dark_mode_title">Dark Mode</string>
     <string name="blocked_numbers_title">Blocked Numbers</string>
 
