@@ -733,15 +733,89 @@ fun MengiCallApp(
                 )
             }
 
-            // Pop-up calls are handled natively by the Android System (CallStyle notification & InCallService).
-            // Full-Screen Premium In-Call Overlay (lockscreen incoming, outgoing, or expanded from system pop-up)
+            // Enrich activeCall with live matched contact names from allContacts (Vault + Device Phonebook)
+            val resolvedActiveCall = remember(activeCall, allContacts) {
+                activeCall?.let { rawSession ->
+                    val contactMap = buildMap {
+                        allContacts.forEach { c ->
+                            val k1 = CryptoManager.normalizePhone(c.phoneNumber)
+                            if (k1.isNotBlank() && c.name.isNotBlank()) put(k1, c.name)
+                            c.extraPhoneNumbers.forEach { extra ->
+                                val k2 = CryptoManager.normalizePhone(extra)
+                                if (k2.isNotBlank() && c.name.isNotBlank()) put(k2, c.name)
+                            }
+                        }
+                    }
+                    val primaryNorm = CryptoManager.normalizePhone(rawSession.phoneNumber)
+                    val matchedPrimaryName = if (!rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
+                        contactMap[primaryNorm]
+                            ?: rawSession.callerName.takeIf {
+                                it.isNotBlank() && CryptoManager.normalizePhone(it) != primaryNorm
+                            }
+                            ?: rawSession.phoneNumber
+                    } else {
+                        rawSession.callerName
+                    }
+                    val enrichedParticipants = rawSession.participants.map { p ->
+                        val pNorm = CryptoManager.normalizePhone(p.phoneNumber)
+                        val pName = if (pNorm.isNotBlank()) {
+                            contactMap[pNorm]
+                                ?: p.displayName.takeIf {
+                                    it.isNotBlank() && CryptoManager.normalizePhone(it) != pNorm
+                                }
+                                ?: p.phoneNumber
+                        } else {
+                            p.displayName
+                        }
+                        p.copy(displayName = pName)
+                    }
+                    rawSession.copy(
+                        callerName = matchedPrimaryName,
+                        participants = enrichedParticipants
+                    )
+                }
+            }
+
+            // Floating In-App Pop-up Call Card (when call is in POPUP mode while inside MengiCall)
             AnimatedVisibility(
-                visible = activeCall != null && activeCall?.displayMode == CallDisplayMode.FULLSCREEN,
+                visible = resolvedActiveCall != null && resolvedActiveCall.displayMode == CallDisplayMode.POPUP,
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                ) { -it } + fadeIn(tween(180)),
+                exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(tween(140)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(58f)
+            ) {
+                resolvedActiveCall?.let { session ->
+                    com.example.ui.components.PopupCallOverlayCard(
+                        session = session,
+                        onAnswerPopup = { CallSessionController.answerCall(context, keepPopupIfPopup = true) },
+                        onHangUp = { CallSessionController.endOrRejectCall(context) },
+                        onToggleMute = { CallSessionController.toggleMute(context) },
+                        onToggleSpeaker = { CallSessionController.toggleSpeaker(context) },
+                        onToggleHold = { CallSessionController.toggleHold(context) },
+                        onSilenceRinger = { CallSessionController.silenceRinger(context) },
+                        onQuickMessage = {
+                            CallSessionController.silenceRinger(context)
+                            viewModel.openSystemSmsDirectly(
+                                phoneNumber = session.phoneNumber,
+                                launchContext = context
+                            )
+                        },
+                        onExpand = { CallSessionController.expandToFullScreen(context) }
+                    )
+                }
+            }
+
+            // Full-Screen Premium In-Call Overlay (lockscreen incoming, outgoing, or expanded from pop-up)
+            AnimatedVisibility(
+                visible = resolvedActiveCall != null && resolvedActiveCall.displayMode == CallDisplayMode.FULLSCREEN,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.zIndex(60f)
             ) {
-                activeCall?.let { session ->
+                resolvedActiveCall?.let { session ->
                     FullScreenCallOverlay(
                         session = session,
                         contacts = allContacts,

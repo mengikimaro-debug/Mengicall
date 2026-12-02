@@ -188,14 +188,37 @@ class MengiRepository(private val database: MengiDatabase) {
     }
 
     suspend fun findContactNameByPhone(phoneNumber: String): String? {
-        val hash = CryptoManager.hashPhoneNumber(phoneNumber)
-        val entity = contactDao.findByPhoneHash(hash) ?: return null
-        return CryptoManager.decrypt(entity.encryptedName).takeIf { it.isNotBlank() }
+        val cleaned = phoneNumber.trim()
+        if (cleaned.isBlank()) return null
+        val hash = CryptoManager.hashPhoneNumber(cleaned)
+        val directEntity = contactDao.findByPhoneHash(hash)
+        if (directEntity != null) {
+            val decrypted = CryptoManager.decrypt(directEntity.encryptedName).trim()
+            if (decrypted.isNotBlank()) return decrypted
+        }
+
+        val targetNormalized = CryptoManager.normalizePhone(cleaned)
+        if (targetNormalized.isBlank()) return null
+
+        val allEntities = runCatching { contactDao.getAllOnce() }.getOrDefault(emptyList())
+        for (entity in allEntities) {
+            val primary = CryptoManager.decrypt(entity.encryptedPhone)
+            val extras = CryptoManager.decrypt(entity.encryptedExtraPhones)
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            val matchesPrimary = CryptoManager.normalizePhone(primary) == targetNormalized
+            val matchesExtra = extras.any { CryptoManager.normalizePhone(it) == targetNormalized }
+            if (matchesPrimary || matchesExtra) {
+                val name = CryptoManager.decrypt(entity.encryptedName).trim()
+                if (name.isNotBlank()) return name
+            }
+        }
+        return null
     }
 
     suspend fun isKnownInVault(phoneNumber: String): Boolean {
-        val hash = CryptoManager.hashPhoneNumber(phoneNumber)
-        return contactDao.findByPhoneHash(hash) != null
+        return !findContactNameByPhone(phoneNumber).isNullOrBlank()
     }
 
     suspend fun logCall(

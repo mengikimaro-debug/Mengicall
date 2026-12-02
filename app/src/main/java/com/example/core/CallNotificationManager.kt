@@ -176,6 +176,7 @@ object CallNotificationManager {
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPending)
             .setStyle(
                 NotificationCompat.CallStyle.forIncomingCall(
@@ -189,36 +190,108 @@ object CallNotificationManager {
             builder.setFullScreenIntent(contentPending, true)
         }
 
-        return builder.build()
+        return builder.build().apply {
+            flags = flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+        }
     }
 
     /**
-     * Builds a completely SILENT, non-heads-up ongoing foreground notification.
-     * Used while MengiCall's in-app Call Pop-up is actively on screen so MengiInCallService
-     * retains full OS foreground-service power WITHOUT ever dropping a second heads-up popup!
+     * Builds a minimized, non-heads-up ongoing foreground notification on [CHANNEL_CALL_FOREGROUND_SILENT]
+     * (`IMPORTANCE_LOW`, silent) that still provides full [NotificationCompat.CallStyle] controls
+     * (Answer / Decline when incoming, or Hang Up / Mute / Speaker when active) whenever the user pulls
+     * down the phone's Notification Bar or swipes away the heads-up pop-up.
      */
     fun buildSilentInAppCallNotification(
         context: Context,
         callerName: String,
         phoneNumber: String,
-        statusLabel: String
+        statusLabel: String,
+        isIncoming: Boolean = false,
+        isMuted: Boolean = false,
+        isSpeakerOn: Boolean = false
     ): Notification {
         ensureChannels(context)
         val contentPending = createOpenCallPendingIntent(context, 106)
-        val displayTitle = callerName.ifBlank { phoneNumber.ifBlank { "MengiCall" } }
+        val answerPending = createActionBroadcastPendingIntent(
+            context,
+            101,
+            CallNotificationActionReceiver.ACTION_ANSWER_POPUP
+        )
+        val declinePending = createActionBroadcastPendingIntent(
+            context,
+            102,
+            CallNotificationActionReceiver.ACTION_DECLINE_CALL
+        )
+        val mutePending = createActionBroadcastPendingIntent(
+            context,
+            104,
+            CallNotificationActionReceiver.ACTION_TOGGLE_MUTE
+        )
+        val hangupPending = createActionBroadcastPendingIntent(
+            context,
+            105,
+            CallNotificationActionReceiver.ACTION_HANGUP_CALL
+        )
+        val speakerPending = createActionBroadcastPendingIntent(
+            context,
+            107,
+            CallNotificationActionReceiver.ACTION_TOGGLE_SPEAKER
+        )
 
-        return NotificationCompat.Builder(context, CHANNEL_CALL_FOREGROUND_SILENT)
-            .setSmallIcon(android.R.drawable.sym_action_call)
+        val displayTitle = callerName.ifBlank { phoneNumber.ifBlank { "MengiCall" } }
+        val callerPerson = Person.Builder()
+            .setName(displayTitle)
+            .setImportant(true)
+            .build()
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_CALL_FOREGROUND_SILENT)
+            .setSmallIcon(
+                if (isIncoming) android.R.drawable.sym_call_incoming
+                else android.R.drawable.sym_action_call
+            )
             .setContentTitle(displayTitle)
             .setContentText(statusLabel)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
+            .setAutoCancel(false)
             .setSilent(true)
             .setOnlyAlertOnce(true)
+            .setUsesChronometer(!isIncoming)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPending)
-            .build()
+
+        if (isIncoming) {
+            builder.setStyle(
+                NotificationCompat.CallStyle.forIncomingCall(
+                    callerPerson,
+                    declinePending,
+                    answerPending
+                )
+            )
+        } else {
+            builder.setStyle(
+                NotificationCompat.CallStyle.forOngoingCall(
+                    callerPerson,
+                    hangupPending
+                )
+            )
+            builder.addAction(
+                android.R.drawable.ic_lock_silent_mode,
+                if (isMuted) "Unmute" else "Mute",
+                mutePending
+            )
+            builder.addAction(
+                android.R.drawable.ic_lock_silent_mode_off,
+                if (isSpeakerOn) "Earpiece" else "Speaker",
+                speakerPending
+            )
+        }
+
+        return builder.build().apply {
+            flags = flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+        }
     }
 
     /**
@@ -272,9 +345,11 @@ object CallNotificationManager {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
+            .setAutoCancel(false)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setUsesChronometer(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPending)
             .setStyle(
                 NotificationCompat.CallStyle.forOngoingCall(
@@ -293,6 +368,9 @@ object CallNotificationManager {
                 speakerPending
             )
             .build()
+            .apply {
+                flags = flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+            }
     }
 
     fun showIncomingCallPopupNotification(
@@ -317,14 +395,20 @@ object CallNotificationManager {
         context: Context,
         callerName: String,
         phoneNumber: String,
-        statusLabel: String
+        statusLabel: String,
+        isIncoming: Boolean = false,
+        isMuted: Boolean = false,
+        isSpeakerOn: Boolean = false
     ) {
         if (!canPostNotifications(context)) return
         val notification = buildSilentInAppCallNotification(
             context = context,
             callerName = callerName,
             phoneNumber = phoneNumber,
-            statusLabel = statusLabel
+            statusLabel = statusLabel,
+            isIncoming = isIncoming,
+            isMuted = isMuted,
+            isSpeakerOn = isSpeakerOn
         )
         notifyCall(context, notification)
     }

@@ -197,11 +197,19 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         val merged = LinkedHashMap<String, ContactItem>()
         for (c in vaultContacts) {
             merged[CryptoManager.normalizePhone(c.phoneNumber)] = c
+            CallSessionController.cacheKnownCallerName(c.phoneNumber, c.name)
+            c.extraPhoneNumbers.forEach { extra ->
+                CallSessionController.cacheKnownCallerName(extra, c.name)
+            }
         }
         for (c in systemContacts) {
             val key = CryptoManager.normalizePhone(c.phoneNumber)
             if (!merged.containsKey(key)) {
                 merged[key] = c
+            }
+            CallSessionController.cacheKnownCallerName(c.phoneNumber, c.name)
+            c.extraPhoneNumbers.forEach { extra ->
+                CallSessionController.cacheKnownCallerName(extra, c.name)
             }
         }
         merged.values.sortedWith(
@@ -657,9 +665,20 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     fun initiateCall(phoneNumber: String, callerName: String = "", explicitSimSlot: Int? = null) {
         val clean = phoneNumber.trim()
         if (clean.isBlank()) return
+        val normalized = CryptoManager.normalizePhone(clean)
+        val matchedContactName = if (callerName.isNotBlank() && callerName != clean) {
+            callerName
+        } else {
+            allContacts.value.firstOrNull { c ->
+                CryptoManager.normalizePhone(c.phoneNumber) == normalized ||
+                    c.extraPhoneNumbers.any { CryptoManager.normalizePhone(it) == normalized }
+            }?.name
+                ?: CallSessionController.getCachedCallerName(clean)
+                ?: callerName
+        }
 
         if (explicitSimSlot != null) {
-            executeCallOnLine(clean, callerName, explicitSimSlot)
+            executeCallOnLine(clean, matchedContactName, explicitSimSlot)
             return
         }
 
@@ -669,11 +688,11 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
                 _simLines.value = DeviceTelecomSync.getSimLines(appContext)
                 _pendingCallRequest.value = PendingCallRequest(
                     phoneNumber = clean,
-                    callerName = callerName.ifBlank { clean }
+                    callerName = matchedContactName.ifBlank { clean }
                 )
             }
-            SimSelectionMode.SIM_1 -> executeCallOnLine(clean, callerName, 0)
-            SimSelectionMode.SIM_2 -> executeCallOnLine(clean, callerName, 1)
+            SimSelectionMode.SIM_1 -> executeCallOnLine(clean, matchedContactName, 0)
+            SimSelectionMode.SIM_2 -> executeCallOnLine(clean, matchedContactName, 1)
         }
     }
 

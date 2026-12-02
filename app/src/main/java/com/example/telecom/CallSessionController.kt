@@ -19,8 +19,10 @@ import android.telecom.VideoProfile
 import androidx.core.content.ContextCompat
 import com.example.core.CallAudioRecorder
 import com.example.core.CallNotificationManager
+import com.example.core.CryptoManager
 import com.example.core.HapticVibrationManager
 import com.example.data.CallDirection
+import com.example.data.DeviceTelecomSync
 import com.example.data.MengiDatabase
 import com.example.data.MengiRepository
 import com.example.data.UserPreferencesRepository
@@ -109,6 +111,29 @@ object CallSessionController {
     private val callDirectionsById = ConcurrentHashMap<String, CallDirection>()
     private val callSimSlotsById = ConcurrentHashMap<String, Int>()
     private val callWasConnectedById = ConcurrentHashMap<String, Boolean>()
+
+    fun cacheKnownCallerName(phoneNumber: String, callerName: String) {
+        val raw = phoneNumber.trim()
+        val cleanName = callerName.trim()
+        if (raw.isBlank() || cleanName.isBlank()) return
+        val norm = CryptoManager.normalizePhone(raw)
+        if (CryptoManager.normalizePhone(cleanName) == norm && cleanName == raw) return
+        resolvedNamesByPhone[raw] = cleanName
+        if (norm.isNotBlank()) {
+            resolvedNamesByPhone[norm] = cleanName
+        }
+    }
+
+    fun getCachedCallerName(phoneNumber: String): String? {
+        val raw = phoneNumber.trim()
+        if (raw.isBlank()) return null
+        resolvedNamesByPhone[raw]?.takeIf { it.isNotBlank() && it != raw }?.let { return it }
+        val norm = CryptoManager.normalizePhone(raw)
+        if (norm.isNotBlank()) {
+            resolvedNamesByPhone[norm]?.takeIf { it.isNotBlank() && CryptoManager.normalizePhone(it) != norm }?.let { return it }
+        }
+        return null
+    }
 
     @Volatile
     private var pendingOutgoingSimSlot: Int = 0
@@ -236,24 +261,41 @@ object CallSessionController {
 
     /**
      * Android System Call Coordinator:
-     * - All POPUP calls run natively under Android System ([NotificationCompat.CallStyle]) whether
-     *   MengiCall is in the foreground or background.
-     * - FULLSCREEN calls visible inside MengiCall keep a quiet FGS notification so no duplicate heads-up appears.
+     * - When MengiCall is open in the foreground (either Full-Screen Call or in-app Pop-up Call Card),
+     *   posts a persistent minimized CallStyle notification in the notification shade (without a duplicate heads-up pop-up)
+     *   so opening or closing the phone's notification bar never loses the call and always provides Answer / Decline / Hang Up controls.
+     * - When MengiCall is in the background or screen is locked, uses native Android System heads-up / full-screen [NotificationCompat.CallStyle].
      */
     private fun syncSingleCallNotification(
         appContext: Context,
         session: ActiveCallSession,
         useFullScreenIntent: Boolean
     ) {
-        val fullScreenUiVisible = isAppInForeground &&
+        val inAppCallUiVisible = isAppInForeground &&
             isScreenInteractive(appContext) &&
-            session.displayMode == CallDisplayMode.FULLSCREEN &&
             !useFullScreenIntent
 
+        val statusText = when (session.phase) {
+            CallPhase.INCOMING -> "Incoming call • ${session.simSlotLabel} • ${session.phoneNumber}"
+            CallPhase.DIALING -> "Dialing • ${session.simSlotLabel}"
+            CallPhase.HOLDING -> "Call on hold • ${session.simSlotLabel}"
+            CallPhase.ACTIVE -> "Ongoing call • ${session.simSlotLabel}"
+            CallPhase.ENDED -> "Call ended"
+        }
+        val isIncomingPhase = session.phase == CallPhase.INCOMING
+
         if (!session.isRealTelecomCall) {
-            if (fullScreenUiVisible) {
-                CallNotificationManager.dismissCallNotification(appContext)
-            } else if (session.phase == CallPhase.INCOMING) {
+            if (inAppCallUiVisible) {
+                CallNotificationManager.showSilentInAppCallNotification(
+                    context = appContext,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    statusLabel = statusText,
+                    isIncoming = isIncomingPhase,
+                    isMuted = session.isMuted,
+                    isSpeakerOn = session.isSpeakerOn
+                )
+            } else if (isIncomingPhase) {
                 CallNotificationManager.showIncomingCallPopupNotification(
                     context = appContext,
                     callerName = session.callerName,
@@ -275,24 +317,20 @@ object CallSessionController {
         }
 
         // Real Android Telecom call: keep MengiInCallService promoted as Foreground phoneCall service
-        // using NOTIFICATION_ID_CALL. POPUP mode always renders via native Android System CallStyle.
+        // using NOTIFICATION_ID_CALL.
         val notification = when {
-            fullScreenUiVisible -> {
-                val statusText = when (session.phase) {
-                    CallPhase.INCOMING -> "Incoming call • ${session.simSlotLabel}"
-                    CallPhase.DIALING -> "Dialing • ${session.simSlotLabel}"
-                    CallPhase.HOLDING -> "Call on hold • ${session.simSlotLabel}"
-                    CallPhase.ACTIVE -> "Ongoing call • ${session.simSlotLabel}"
-                    CallPhase.ENDED -> "Call ended"
-                }
+            inAppCallUiVisible -> {
                 CallNotificationManager.buildSilentInAppCallNotification(
                     context = appContext,
                     callerName = session.callerName,
                     phoneNumber = session.phoneNumber,
-                    statusLabel = statusText
+                    statusLabel = statusText,
+                    isIncoming = isIncomingPhase,
+                    isMuted = session.isMuted,
+                    isSpeakerOn = session.isSpeakerOn
                 )
             }
-            session.phase == CallPhase.INCOMING -> {
+            isIncomingPhase -> {
                 CallNotificationManager.buildIncomingCallNotification(
                     context = appContext,
                     callerName = session.callerName,
@@ -317,14 +355,17 @@ object CallSessionController {
         if (service != null) {
             service.promoteOrUpdateForeground(notification)
         } else {
-            if (fullScreenUiVisible) {
+            if (inAppCallUiVisible) {
                 CallNotificationManager.showSilentInAppCallNotification(
                     context = appContext,
                     callerName = session.callerName,
                     phoneNumber = session.phoneNumber,
-                    statusLabel = "Active call • ${session.simSlotLabel}"
+                    statusLabel = statusText,
+                    isIncoming = isIncomingPhase,
+                    isMuted = session.isMuted,
+                    isSpeakerOn = session.isSpeakerOn
                 )
-            } else if (session.phase == CallPhase.INCOMING) {
+            } else if (isIncomingPhase) {
                 CallNotificationManager.showIncomingCallPopupNotification(
                     context = appContext,
                     callerName = session.callerName,
@@ -348,7 +389,53 @@ object CallSessionController {
     private fun callId(call: Call): String = System.identityHashCode(call).toString()
 
     private fun extractNumber(call: Call): String =
-        call.details?.handle?.schemeSpecificPart.orEmpty().ifBlank { "Unknown Number" }
+        call.details?.handle?.schemeSpecificPart.orEmpty().trim().ifBlank { "Unknown Number" }
+
+    private fun extractTelecomDisplayName(call: Call, rawNumber: String): String? {
+        val details = call.details ?: return null
+        val contactName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { details.contactDisplayName?.trim() }.getOrNull()
+        } else {
+            null
+        }
+        if (!contactName.isNullOrBlank() && contactName != rawNumber) {
+            return contactName
+        }
+        val callerCnap = runCatching { details.callerDisplayName?.trim() }.getOrNull()
+        if (!callerCnap.isNullOrBlank() && callerCnap != rawNumber) {
+            return callerCnap
+        }
+        return null
+    }
+
+    private fun resolveBestDisplayName(call: Call, rawNumber: String): String {
+        getCachedCallerName(rawNumber)?.let { return it }
+        extractTelecomDisplayName(call, rawNumber)?.let { telecomName ->
+            cacheKnownCallerName(rawNumber, telecomName)
+            return telecomName
+        }
+        return rawNumber
+    }
+
+    private suspend fun lookupAndCacheCallerName(appContext: Context, call: Call?, rawNumber: String): String {
+        val cleaned = rawNumber.trim()
+        if (cleaned.isBlank() || cleaned == "Unknown Number") {
+            return call?.let { extractTelecomDisplayName(it, cleaned) } ?: cleaned
+        }
+        getCachedCallerName(cleaned)?.let { return it }
+
+        val resolved = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val repo = MengiRepository(MengiDatabase.getInstance(appContext))
+            repo.findContactNameByPhone(cleaned)
+                ?: DeviceTelecomSync.findDeviceContactNameByPhone(appContext, cleaned)
+                ?: call?.let { extractTelecomDisplayName(it, cleaned) }
+        }
+        if (!resolved.isNullOrBlank() && resolved != cleaned) {
+            cacheKnownCallerName(cleaned, resolved)
+            return resolved
+        }
+        return cleaned
+    }
 
     private fun isConferenceParent(call: Call): Boolean {
         val props = call.details?.callProperties ?: 0
@@ -384,7 +471,7 @@ object CallSessionController {
                 participantList.add(
                     CallParticipantItem(
                         id = callId(child),
-                        displayName = resolvedNamesByPhone[num] ?: num,
+                        displayName = resolveBestDisplayName(child, num),
                         phoneNumber = num,
                         phase = mapTelecomState(child.details.state),
                         isInConference = true
@@ -396,7 +483,7 @@ object CallSessionController {
                 participantList.add(
                     CallParticipantItem(
                         id = callId(other),
-                        displayName = resolvedNamesByPhone[num] ?: num,
+                        displayName = resolveBestDisplayName(other, num),
                         phoneNumber = num,
                         phase = mapTelecomState(other.details.state),
                         isInConference = false
@@ -409,7 +496,7 @@ object CallSessionController {
                 participantList.add(
                     CallParticipantItem(
                         id = callId(c),
-                        displayName = resolvedNamesByPhone[num] ?: num,
+                        displayName = resolveBestDisplayName(c, num),
                         phoneNumber = num,
                         phase = mapTelecomState(c.details.state),
                         isInConference = isConferenceParent(c)
@@ -430,7 +517,7 @@ object CallSessionController {
         val primaryName = if (isConf && participantList.size >= 2) {
             "Conference Call (${participantList.size})"
         } else {
-            resolvedNamesByPhone[primaryNum] ?: primaryNum
+            resolveBestDisplayName(primary, primaryNum)
         }
         val primaryPhase = mapTelecomState(primary.details.state)
 
@@ -451,6 +538,21 @@ object CallSessionController {
                 session = updated,
                 useFullScreenIntent = false
             )
+        }
+    }
+
+    fun onSystemCallDetailsChanged(context: Context, call: Call) {
+        val appContext = context.applicationContext
+        val number = extractNumber(call)
+        extractTelecomDisplayName(call, number)?.let { telecomName ->
+            cacheKnownCallerName(number, telecomName)
+        }
+        rebuildTelecomMultiCallState(appContext)
+        scope.launch {
+            val resolvedName = lookupAndCacheCallerName(appContext, call, number)
+            if (resolvedName != number) {
+                rebuildTelecomMultiCallState(appContext)
+            }
         }
     }
 
@@ -496,15 +598,16 @@ object CallSessionController {
             }
         } else {
             // Publish call session synchronously (0ms delay) so incoming/outgoing calls appear immediately
+            val bestInitialName = resolveBestDisplayName(call, number)
             val initialParticipant = CallParticipantItem(
                 id = cid,
-                displayName = resolvedNamesByPhone[number] ?: number,
+                displayName = bestInitialName,
                 phoneNumber = number,
                 phase = initialPhase,
                 isInConference = isConferenceParent(call)
             )
             val initialSession = ActiveCallSession(
-                callerName = resolvedNamesByPhone[number] ?: number,
+                callerName = bestInitialName,
                 phoneNumber = number,
                 phase = initialPhase,
                 displayMode = initialMode,
@@ -548,19 +651,27 @@ object CallSessionController {
             }
         }
 
-        // Resolve encrypted contact name asynchronously and update in-place (never re-triggering a 2nd popup)
+        // Resolve encrypted Vault + Device Phonebook contact name asynchronously and update in-place
         scope.launch {
-            val repo = MengiRepository(MengiDatabase.getInstance(appContext))
-            val resolvedName = repo.findContactNameByPhone(number) ?: number
-            resolvedNamesByPhone[number] = resolvedName
+            val resolvedName = lookupAndCacheCallerName(appContext, call, number)
             if (resolvedName != number) {
                 if (telecomCalls.isNotEmpty()) {
                     rebuildTelecomMultiCallState(appContext)
                 } else {
                     var updatedSession: ActiveCallSession? = null
+                    val normTarget = CryptoManager.normalizePhone(number)
                     _session.update { cur ->
-                        if (cur != null && cur.phoneNumber == number) {
-                            cur.copy(callerName = resolvedName).also { updatedSession = it }
+                        if (cur != null && (cur.phoneNumber == number || CryptoManager.normalizePhone(cur.phoneNumber) == normTarget)) {
+                            cur.copy(
+                                callerName = resolvedName,
+                                participants = cur.participants.map { p ->
+                                    if (p.phoneNumber == number || CryptoManager.normalizePhone(p.phoneNumber) == normTarget) {
+                                        p.copy(displayName = resolvedName)
+                                    } else {
+                                        p
+                                    }
+                                }
+                            ).also { updatedSession = it }
                         } else {
                             cur
                         }
@@ -698,8 +809,12 @@ object CallSessionController {
         if (!isUssd) {
             pendingOutgoingSimSlot = simSlot
             pendingOutgoingNumber = cleaned
-            if (callerName.isNotBlank()) {
-                resolvedNamesByPhone[cleaned] = callerName
+            if (callerName.isNotBlank() && callerName != cleaned) {
+                cacheKnownCallerName(cleaned, callerName)
+            } else {
+                scope.launch(Dispatchers.IO) {
+                    lookupAndCacheCallerName(appContext, null, cleaned)
+                }
             }
 
             val defaultDialer = isDefaultDialer(appContext)
@@ -912,7 +1027,7 @@ object CallSessionController {
             } catch (_: Throwable) {
                 // Carrier may auto-hold when placing second call
             }
-            resolvedNamesByPhone[cleaned] = display
+            cacheKnownCallerName(cleaned, display)
             placeOutgoingCall(
                 context = appContext,
                 phoneNumber = cleaned,

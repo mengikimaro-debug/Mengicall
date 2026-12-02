@@ -446,22 +446,99 @@ object DeviceTelecomSync {
     }
 
     fun isNumberInDeviceContacts(context: Context, phoneNumber: String): Boolean {
-        if (!hasReadContactsPermission(context) || phoneNumber.isBlank()) return false
+        return !findDeviceContactNameByPhone(context, phoneNumber).isNullOrBlank()
+    }
+
+    /**
+     * Resolves a caller's saved display name directly from Android's system phonebook
+     * using ContactsContract.PhoneLookup (instant native suffix/country-code matching),
+     * with a normalized CommonDataKinds.Phone fallback so every saved device contact
+     * is recognized in Pop-up Call and Full-Screen Call modes.
+     */
+    fun findDeviceContactNameByPhone(context: Context, phoneNumber: String): String? {
+        val cleaned = phoneNumber.trim()
+        if (!hasReadContactsPermission(context) || cleaned.isBlank()) return null
+
+        // 1. Primary fast native lookup via ContactsContract.PhoneLookup.CONTENT_FILTER_URI
         val lookupUri = Uri.withAppendedPath(
             ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-            Uri.encode(phoneNumber)
+            Uri.encode(cleaned)
         )
-        return try {
+        try {
             context.contentResolver.query(
                 lookupUri,
-                arrayOf(ContactsContract.PhoneLookup._ID),
+                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
                 null,
                 null,
                 null
-            )?.use { it.moveToFirst() } ?: false
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+                while (cursor.moveToNext()) {
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty().trim() else ""
+                    if (name.isNotBlank()) return name
+                }
+            }
         } catch (_: Throwable) {
-            false
+            // Fall through to normalized phone scan
         }
+
+        // 2. Normalized 9-digit suffix match across ContactsContract.CommonDataKinds.Phone
+        val targetNormalized = CryptoManager.normalizePhone(cleaned)
+        if (targetNormalized.isBlank()) return null
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val rawNum = if (numIdx >= 0) cursor.getString(numIdx).orEmpty() else ""
+                    if (rawNum.isNotBlank() && CryptoManager.normalizePhone(rawNum) == targetNormalized) {
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty().trim() else ""
+                        if (name.isNotBlank()) return name
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // Safe ignore
+        }
+
+        // 3. Fallback to Android CallLog cached caller name if available
+        if (hasReadCallLogPermission(context)) {
+            try {
+                context.contentResolver.query(
+                    CallLog.Calls.CONTENT_URI,
+                    arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER),
+                    "${CallLog.Calls.CACHED_NAME} IS NOT NULL AND ${CallLog.Calls.CACHED_NAME} != ''",
+                    null,
+                    "${CallLog.Calls.DATE} DESC"
+                )?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                    val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                    var checked = 0
+                    while (cursor.moveToNext() && checked < 150) {
+                        checked++
+                        val rawNum = if (numIdx >= 0) cursor.getString(numIdx).orEmpty() else ""
+                        if (rawNum.isNotBlank() && CryptoManager.normalizePhone(rawNum) == targetNormalized) {
+                            val cachedName = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty().trim() else ""
+                            if (cachedName.isNotBlank() && CryptoManager.normalizePhone(cachedName) != targetNormalized) {
+                                return cachedName
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Safe ignore
+            }
+        }
+        return null
     }
 
     private val KNOWN_MENGITEX_PACKAGES = listOf(

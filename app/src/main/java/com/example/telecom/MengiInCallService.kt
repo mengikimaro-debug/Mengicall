@@ -23,6 +23,11 @@ class MengiInCallService : InCallService() {
             CallSessionController.onSystemCallStateChanged(applicationContext, call, state)
         }
 
+        override fun onDetailsChanged(call: Call, details: Call.Details?) {
+            super.onDetailsChanged(call, details)
+            CallSessionController.onSystemCallDetailsChanged(applicationContext, call)
+        }
+
         override fun onChildrenChanged(call: Call, children: MutableList<Call>?) {
             super.onChildrenChanged(call, children)
             CallSessionController.onSystemConferenceChanged(applicationContext)
