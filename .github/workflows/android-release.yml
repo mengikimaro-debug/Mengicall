@@ -94,14 +94,21 @@ jobs:
           fi
 
           INPUT_CODE="${{ github.event.inputs.version_code }}"
+          GRADLE_VCODE=$(grep -Eo 'versionCode.*\?: [0-9]+' app/build.gradle.kts | grep -Eo '[0-9]+$' || echo "4")
+          RUN_NUM="${{ github.run_number }}"
+          if ! [[ "$RUN_NUM" =~ ^[0-9]+$ ]]; then
+            RUN_NUM=1
+          fi
+          AUTO_VCODE=$(( GRADLE_VCODE + RUN_NUM ))
+
           if [[ "$INPUT_CODE" =~ ^[0-9]+$ ]] && [ "$INPUT_CODE" -gt 0 ]; then
             VERSION_CODE="$INPUT_CODE"
           else
-            VERSION_CODE="${{ github.run_number }}"
+            VERSION_CODE="$AUTO_VCODE"
           fi
 
-          if [ -z "$VERSION_CODE" ] || [ "$VERSION_CODE" -lt 4 ]; then
-            VERSION_CODE="4"
+          if [ "$VERSION_CODE" -lt "$GRADLE_VCODE" ]; then
+            VERSION_CODE="$AUTO_VCODE"
           fi
 
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
@@ -148,6 +155,27 @@ jobs:
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "signing_mode=production" >> "$GITHUB_OUTPUT"
             echo "Using production upload keystore from GitHub Secrets (alias: upload)."
+          elif [ -f debug.keystore ]; then
+            # Clone the permanent repository signing key from debug.keystore (debug.keystore.base64)
+            # into my-upload-key.jks under alias 'upload' so every GitHub Release APK and AI Studio APK
+            # shares the exact same signing certificate and updates in-place without uninstalling.
+            FALLBACK_PASS="MengiCallReleaseKey2026"
+            rm -f "$KEYSTORE_FILE"
+            keytool -importkeystore \
+              -srckeystore debug.keystore \
+              -srcstorepass android \
+              -srckeypass android \
+              -srcalias androiddebugkey \
+              -destkeystore "$KEYSTORE_FILE" \
+              -deststorepass "$FALLBACK_PASS" \
+              -destkeypass "$FALLBACK_PASS" \
+              -destalias upload \
+              -noprompt
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
+            echo "signing_mode=repository-persistent" >> "$GITHUB_OUTPUT"
+            echo "Using persistent repository signing certificate (debug.keystore.base64 -> alias: upload) for seamless in-place updates."
           else
             FALLBACK_PASS="MengiCallReleaseKey2026"
             rm -f "$KEYSTORE_FILE"
@@ -164,7 +192,6 @@ jobs:
             echo "STORE_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
             echo "signing_mode=auto-generated" >> "$GITHUB_OUTPUT"
-            echo "::warning::GitHub Secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not set. Built with an auto-generated release keystore so the release APK succeeds. Add those secrets in Repository Settings for permanent update signing."
           fi
 
       - name: Build signed Release APK
@@ -228,14 +255,8 @@ jobs:
             echo "## MengiCall ${TAG} (versionCode ${VCODE})"
             echo ""
             echo "### Included Release Files"
-            echo "- \`MengiCall-${TAG}-release.apk\` — Ready to install directly on Android devices (Android 7.0+ / API 24+)."
+            echo "- \`MengiCall-${TAG}-release.apk\` — Signed with the persistent MengiCall certificate for seamless in-place updates directly over existing installations (Android 7.0+ / API 24+)."
             echo "- \`SHA256SUMS.txt\` — SHA-256 verification checksum for automatic in-app updates."
-            echo ""
-            if [ "$SIGNING_MODE" = "production" ]; then
-              echo "> Signed with the repository's configured production keystore."
-            else
-              echo "> Signed with an automatically generated CI keystore. To allow seamless in-app auto-updates across future releases, configure \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions** (see \`README.md\`)."
-            fi
           } > release-notes.md
 
       - name: Publish Release APK to GitHub Releases

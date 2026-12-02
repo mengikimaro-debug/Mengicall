@@ -28,9 +28,18 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
-                if (confirmIntent != null) {
-                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { context.startActivity(confirmIntent) }
+                val launched = if (confirmIntent != null) {
+                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    runCatching {
+                        context.startActivity(confirmIntent)
+                        true
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+
+                if (!launched && !apkPath.isNullOrBlank()) {
+                    GitHubAppUpdater.launchSystemPackageInstaller(context, java.io.File(apkPath))
                 }
             }
 
@@ -43,22 +52,30 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
             }
 
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                GitHubAppUpdater.onInstallFailed("Update installation was cancelled.")
+                GitHubAppUpdater.onInstallFailed("Usakinishaji wa toleo jipya umeghairiwa (Update cancelled).")
             }
 
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
                 GitHubAppUpdater.onInstallFailed(
-                    "Signature conflict: make sure all GitHub Releases use the same upload keystore secrets."
+                    "Toleo la zamani kwenye simu lilitumia saini ya muda (Old build signature conflict). " +
+                        "Ondoa toleo la zamani mara hii moja tu; kuanzia toleo hili jipya updates zote zitaingia moja kwa moja bila kufuta app."
                 )
             }
 
             PackageInstaller.STATUS_FAILURE_STORAGE -> {
-                GitHubAppUpdater.onInstallFailed("Not enough storage space to install the update.")
+                GitHubAppUpdater.onInstallFailed("Hakuna nafasi ya kutosha kwenye simu (Not enough storage space).")
             }
 
             else -> {
-                val detail = statusMessage.ifBlank { "Android installer returned status $status" }
-                GitHubAppUpdater.onInstallFailed("Update install failed: $detail")
+                val fallbackLaunched = if (!apkPath.isNullOrBlank()) {
+                    GitHubAppUpdater.launchSystemPackageInstaller(context, java.io.File(apkPath))
+                } else {
+                    false
+                }
+                if (!fallbackLaunched) {
+                    val detail = statusMessage.ifBlank { "Android installer returned status $status" }
+                    GitHubAppUpdater.onInstallFailed("Update install failed: $detail")
+                }
             }
         }
     }

@@ -430,6 +430,28 @@ object GitHubAppUpdater {
         apkFile: File,
         release: GitHubReleaseInfo
     ) = withContext(Dispatchers.IO) {
+        if (!apkFile.exists() || apkFile.length() <= 0L) {
+            throw IllegalStateException("Downloaded APK file is missing or empty.")
+        }
+
+        // Verify the downloaded file is a complete, valid APK archive before starting installation
+        val archiveInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            }
+        }.getOrNull()
+
+        if (archiveInfo == null) {
+            apkFile.delete()
+            throw IllegalStateException("Downloaded APK package is incomplete or corrupted. Please try again.")
+        }
+
         if (!canRequestPackageInstalls(context)) {
             _state.value = AppUpdateState.PermissionRequired(
                 release = release,
@@ -442,14 +464,19 @@ object GitHubAppUpdater {
 
         val sessionCommitted = runCatching {
             val installer = context.packageManager.packageInstaller
+            // Abandon any leftover/stale sessions from earlier attempts so they never block in-place upgrades
+            runCatching {
+                installer.mySessions.forEach { oldSession ->
+                    runCatching { installer.abandonSession(oldSession.sessionId) }
+                }
+            }
+
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
                 setSize(apkFile.length())
+                setInstallLocation(android.content.pm.PackageInfo.INSTALL_LOCATION_INTERNAL_ONLY)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    setRequestUpdateOwnership(true)
                 }
             }
 
@@ -469,6 +496,7 @@ object GitHubAppUpdater {
 
                 val callbackIntent = Intent(context, AppUpdateInstallReceiver::class.java).apply {
                     action = ACTION_INSTALL_RESULT
+                    setPackage(context.packageName)
                     putExtra(EXTRA_VERSION_NAME, release.versionName)
                     putExtra(EXTRA_APK_PATH, apkFile.absolutePath)
                 }
@@ -486,13 +514,14 @@ object GitHubAppUpdater {
         }.getOrElse { false }
 
         if (!sessionCommitted) {
-            // Clean fallback to system APK installer intent via FileProvider
-            launchFallbackInstallerIntent(context, apkFile)
+            // Clean fallback to system APK installer intent via FileProvider for direct in-place upgrade
+            launchSystemPackageInstaller(context, apkFile)
         }
     }
 
-    private fun launchFallbackInstallerIntent(context: Context, apkFile: File) {
-        runCatching {
+    fun launchSystemPackageInstaller(context: Context, apkFile: File): Boolean {
+        if (!apkFile.exists() || apkFile.length() <= 0L) return false
+        return runCatching {
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -500,10 +529,17 @@ object GitHubAppUpdater {
             )
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
             }
             context.startActivity(intent)
-        }
+            true
+        }.getOrDefault(false)
     }
 
     private fun openFollowingRedirects(initialUrl: String): HttpURLConnection {
