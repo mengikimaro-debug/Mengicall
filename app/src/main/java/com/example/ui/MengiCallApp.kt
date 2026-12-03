@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -383,8 +384,9 @@ fun MengiCallApp(
         }
     }
 
+    val systemIsDark = isSystemInDarkTheme()
     MengiCallTheme(
-        darkTheme = prefs.isDarkMode
+        darkTheme = prefs.resolveIsDark(systemIsDark)
     ) {
         val solidModalScrim = LocalMengiColors.current.modalScrim
         Box(
@@ -576,7 +578,7 @@ fun MengiCallApp(
                 onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
                 onOpenSettings = { viewModel.navigateTo(AppDestination.SETTINGS) },
                 onSelectSimMode = viewModel::setSimSelectionMode,
-                onSetDarkMode = viewModel::setDarkMode,
+                onSelectThemeMode = viewModel::setThemeMode,
                 onToggleVibration = viewModel::setVibrationEnabled
             )
 
@@ -607,7 +609,7 @@ fun MengiCallApp(
                         preferences = prefs,
                         blockedNumbers = blockedNumbers,
                         nowMillis = nowMillis,
-                        onSetDarkMode = viewModel::setDarkMode,
+                        onSelectThemeMode = viewModel::setThemeMode,
                         onToggleAutoBlockUnknown = viewModel::setAutoBlockUnknown,
                         onToggleAutoBlockFiveCalls = viewModel::setAutoBlockFiveCallsEnabled,
                         onToggleScreenShield = viewModel::setScreenShieldEnabled,

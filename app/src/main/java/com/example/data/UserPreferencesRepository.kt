@@ -21,8 +21,20 @@ private val Context.mengiPrefsDataStore: DataStore<Preferences> by preferencesDa
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK;
+
+    fun resolveIsDark(systemIsDark: Boolean): Boolean = when (this) {
+        SYSTEM -> systemIsDark
+        LIGHT -> false
+        DARK -> true
+    }
+}
+
 data class MengiPreferences(
-    val isDarkMode: Boolean = true,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val autoBlockUnknown: Boolean = true,
     val autoBlockFiveCallsEnabled: Boolean = true,
     val instantIncomingScreenEnabled: Boolean = true,
@@ -36,11 +48,17 @@ data class MengiPreferences(
     val messagePopupViewEnabled: Boolean = true,
     val preferMengitexApp: Boolean = true,
     val hideSavedCallerNumberInCalls: Boolean = false
-)
+) {
+    val isDarkMode: Boolean
+        get() = themeMode == AppThemeMode.DARK
+
+    fun resolveIsDark(systemIsDark: Boolean): Boolean = themeMode.resolveIsDark(systemIsDark)
+}
 
 class UserPreferencesRepository(private val context: Context) {
 
     private object Keys {
+        val THEME_MODE = stringPreferencesKey("app_theme_mode")
         val DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val AUTO_BLOCK_UNKNOWN = booleanPreferencesKey("auto_block_unknown")
         val AUTO_BLOCK_FIVE_CALLS = booleanPreferencesKey("auto_block_five_calls")
@@ -74,8 +92,20 @@ class UserPreferencesRepository(private val context: Context) {
             if (simModeName != null) SimSelectionMode.valueOf(simModeName) else SimSelectionMode.ASK_EVERY_TIME
         }.getOrDefault(SimSelectionMode.ASK_EVERY_TIME)
 
+        val storedThemeModeName = prefs[Keys.THEME_MODE]
+        val themeMode = if (storedThemeModeName != null) {
+            runCatching { AppThemeMode.valueOf(storedThemeModeName) }
+                .getOrDefault(AppThemeMode.SYSTEM)
+        } else {
+            when (prefs[Keys.DARK_MODE]) {
+                true -> AppThemeMode.DARK
+                false -> AppThemeMode.LIGHT
+                null -> AppThemeMode.SYSTEM
+            }
+        }
+
         MengiPreferences(
-            isDarkMode = prefs[Keys.DARK_MODE] ?: true,
+            themeMode = themeMode,
             autoBlockUnknown = prefs[Keys.AUTO_BLOCK_UNKNOWN] ?: true,
             autoBlockFiveCallsEnabled = prefs[Keys.AUTO_BLOCK_FIVE_CALLS] ?: true,
             instantIncomingScreenEnabled = prefs[Keys.INSTANT_INCOMING_SCREEN] ?: true,
@@ -95,10 +125,19 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun getSnapshot(): MengiPreferences = runCatching { preferencesFlow.first() }
         .getOrDefault(MengiPreferences())
 
-    suspend fun setDarkMode(enabled: Boolean) {
+    suspend fun setThemeMode(mode: AppThemeMode) {
         context.mengiPrefsDataStore.edit {
-            it[Keys.DARK_MODE] = enabled
+            it[Keys.THEME_MODE] = mode.name
+            when (mode) {
+                AppThemeMode.SYSTEM -> it.remove(Keys.DARK_MODE)
+                AppThemeMode.DARK -> it[Keys.DARK_MODE] = true
+                AppThemeMode.LIGHT -> it[Keys.DARK_MODE] = false
+            }
         }
+    }
+
+    suspend fun setDarkMode(enabled: Boolean) {
+        setThemeMode(if (enabled) AppThemeMode.DARK else AppThemeMode.LIGHT)
     }
 
     suspend fun setAutoBlockUnknown(enabled: Boolean) {
@@ -155,7 +194,12 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun restoreFromBackup(restored: MengiPreferences) {
         context.mengiPrefsDataStore.edit { prefs ->
-            prefs[Keys.DARK_MODE] = restored.isDarkMode
+            prefs[Keys.THEME_MODE] = restored.themeMode.name
+            when (restored.themeMode) {
+                AppThemeMode.SYSTEM -> prefs.remove(Keys.DARK_MODE)
+                AppThemeMode.DARK -> prefs[Keys.DARK_MODE] = true
+                AppThemeMode.LIGHT -> prefs[Keys.DARK_MODE] = false
+            }
             prefs[Keys.AUTO_BLOCK_UNKNOWN] = restored.autoBlockUnknown
             prefs[Keys.AUTO_BLOCK_FIVE_CALLS] = restored.autoBlockFiveCallsEnabled
             prefs[Keys.INSTANT_INCOMING_SCREEN] = restored.instantIncomingScreenEnabled

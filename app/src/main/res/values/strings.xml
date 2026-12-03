@@ -68,8 +68,9 @@
     <string name="prefer_mengitex_title">Link with Mengitex</string>
     <string name="mengitex_link_title">Mengitex Link</string>
     <string name="dark_mode_title">Appearance</string>
-    <string name="theme_mode_light">Light Mode</string>
-    <string name="theme_mode_dark">Dark Mode</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
     <string name="blocked_numbers_title">Blocked Numbers</string>
 
     <!-- Notification Channels -->

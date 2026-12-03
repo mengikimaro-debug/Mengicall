@@ -1,6 +1,7 @@
 package com.example.core
 
 import android.util.Base64
+import com.example.data.AppThemeMode
 import com.example.data.BlockedNumberItem
 import com.example.data.ContactItem
 import com.example.data.MengiPreferences
@@ -117,7 +118,8 @@ object BackupCryptoEngine {
         root.put("topUpShortcuts", shortcutsArr)
 
         val prefsObj = JSONObject()
-        prefsObj.put("isDarkMode", payload.preferences.isDarkMode)
+        prefsObj.put("themeMode", payload.preferences.themeMode.name)
+        prefsObj.put("isDarkMode", payload.preferences.themeMode == AppThemeMode.DARK)
         prefsObj.put("autoBlockUnknown", payload.preferences.autoBlockUnknown)
         prefsObj.put("autoBlockFiveCallsEnabled", payload.preferences.autoBlockFiveCallsEnabled)
         prefsObj.put("vibrationEnabled", payload.preferences.vibrationEnabled)
@@ -210,8 +212,17 @@ object BackupCryptoEngine {
             SimSelectionMode.valueOf(prefsObj?.optString("simSelectionMode", SimSelectionMode.ASK_EVERY_TIME.name) ?: SimSelectionMode.ASK_EVERY_TIME.name)
         }.getOrDefault(SimSelectionMode.ASK_EVERY_TIME)
 
+        val themeMode = if (prefsObj?.has("themeMode") == true && !prefsObj.isNull("themeMode")) {
+            runCatching { AppThemeMode.valueOf(prefsObj.optString("themeMode")) }
+                .getOrDefault(AppThemeMode.SYSTEM)
+        } else if (prefsObj?.has("isDarkMode") == true && !prefsObj.isNull("isDarkMode")) {
+            if (prefsObj.optBoolean("isDarkMode", true)) AppThemeMode.DARK else AppThemeMode.LIGHT
+        } else {
+            AppThemeMode.SYSTEM
+        }
+
         val prefs = MengiPreferences(
-            isDarkMode = prefsObj?.optBoolean("isDarkMode", true) ?: true,
+            themeMode = themeMode,
             autoBlockUnknown = prefsObj?.optBoolean("autoBlockUnknown", true) ?: true,
             autoBlockFiveCallsEnabled = prefsObj?.optBoolean("autoBlockFiveCallsEnabled", true) ?: true,
             vibrationEnabled = prefsObj?.optBoolean("vibrationEnabled", true) ?: true,

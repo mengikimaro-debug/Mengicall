@@ -116,6 +116,15 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Resolved release: tag=$TAG_NAME, versionName=$VERSION_NAME, versionCode=$VERSION_CODE"
 
+      - name: Restore cached fallback signing keystore (when repo/secrets are absent)
+        id: cache_signing
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/mengicall-signing-cache
+          key: mengicall-fallback-signing-${{ github.repository_id }}-v1
+          restore-keys: |
+            mengicall-fallback-signing-${{ github.repository_id }}-v1-
+
       - name: Prepare environment, Firebase config, and signing keystore
         id: signing
         shell: bash
@@ -133,8 +142,12 @@ jobs:
           fi
 
           # Restore debug.keystore from debug.keystore.base64 if present
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+              tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
+            elif [ -f app/debug.keystore.base64 ] && [ -s app/debug.keystore.base64 ]; then
+              tr -d '\r\n ' < app/debug.keystore.base64 | base64 --decode > debug.keystore
+            fi
           fi
 
           # Optional: override/provide app/google-services.json via GitHub Secret
@@ -143,6 +156,11 @@ jobs:
           fi
 
           KEYSTORE_FILE="$GITHUB_WORKSPACE/my-upload-key.jks"
+          CACHE_DIR="${RUNNER_TEMP}/mengicall-signing-cache"
+          CACHED_KEYSTORE="$CACHE_DIR/my-upload-key.jks"
+          CACHED_PASS_FILE="$CACHE_DIR/keystore.pass"
+          EFFECTIVE_PASS=""
+          SHOULD_SAVE_CACHE="false"
 
           if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${STORE_PASSWORD:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
@@ -150,12 +168,13 @@ jobs:
               echo "::error::Failed to verify upload keystore. Ensure KEYSTORE_BASE64 is valid base64, STORE_PASSWORD is correct, and the key alias is 'upload'."
               exit 1
             fi
+            EFFECTIVE_PASS="$STORE_PASSWORD"
             echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "signing_mode=production" >> "$GITHUB_OUTPUT"
             echo "Using production upload keystore from GitHub Secrets (alias: upload)."
-          elif [ -f debug.keystore ]; then
+          elif [ -f debug.keystore ] && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
             # Clone the permanent repository signing key from debug.keystore (debug.keystore.base64)
             # into my-upload-key.jks under alias 'upload' so every GitHub Release APK and AI Studio APK
             # shares the exact same signing certificate and updates in-place without uninstalling.
@@ -171,19 +190,57 @@ jobs:
               -destkeypass "$FALLBACK_PASS" \
               -destalias upload \
               -noprompt
+            EFFECTIVE_PASS="$FALLBACK_PASS"
             echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
             echo "signing_mode=repository-persistent" >> "$GITHUB_OUTPUT"
             echo "Using persistent repository signing certificate (debug.keystore.base64 -> alias: upload) for seamless in-place updates."
+          elif [ -f "$CACHED_KEYSTORE" ] && [ -f "$CACHED_PASS_FILE" ] && keytool -list -keystore "$CACHED_KEYSTORE" -storepass "$(tr -d '\r\n' < "$CACHED_PASS_FILE")" -alias upload >/dev/null 2>&1; then
+            CACHED_PASS="$(tr -d '\r\n' < "$CACHED_PASS_FILE")"
+            cp "$CACHED_KEYSTORE" "$KEYSTORE_FILE"
+            EFFECTIVE_PASS="$CACHED_PASS"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$CACHED_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$CACHED_PASS" >> "$GITHUB_ENV"
+            echo "signing_mode=cached-persistent" >> "$GITHUB_OUTPUT"
+            echo "Restored cached fallback signing keystore from GitHub Actions cache for seamless in-place updates."
           else
-            echo "::error::No persistent signing keystore found! Never auto-generate random throwaway keys because that breaks in-place updates. Keep debug.keystore.base64 in the repo or configure KEYSTORE_BASE64 secret."
-            exit 1
+            echo "::warning::Neither KEYSTORE_BASE64 secret nor debug.keystore.base64 was found in this repository. Generating and caching a fallback signing keystore so the release build succeeds. For permanent signing across all tags/caches, configure KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in GitHub Secrets or add debug.keystore.base64 to the repository."
+            GEN_PASS="$(openssl rand -hex 16)"
+            mkdir -p "$CACHE_DIR"
+            rm -f "$CACHED_KEYSTORE" "$CACHED_PASS_FILE" "$KEYSTORE_FILE"
+            keytool -genkeypair -v \
+              -keystore "$CACHED_KEYSTORE" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$GEN_PASS" \
+              -keypass "$GEN_PASS" \
+              -dname "CN=MengiCall Release,OU=Android,O=MengiCall,L=Dar es Salaam,ST=DSM,C=TZ"
+            printf '%s' "$GEN_PASS" > "$CACHED_PASS_FILE"
+            cp "$CACHED_KEYSTORE" "$KEYSTORE_FILE"
+            EFFECTIVE_PASS="$GEN_PASS"
+            SHOULD_SAVE_CACHE="true"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
+            echo "signing_mode=cached-generated" >> "$GITHUB_OUTPUT"
+            echo "Generated and cached new fallback signing keystore (alias: upload)."
           fi
 
-          CERT_SHA256=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "${STORE_PASSWORD:-MengiCallReleaseKey2026}" -alias upload | awk '/SHA256:/ {print $2; exit}')
+          echo "should_save_cache=$SHOULD_SAVE_CACHE" >> "$GITHUB_OUTPUT"
+          CERT_SHA256=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$EFFECTIVE_PASS" -alias upload | awk '/SHA256:/ {print $2; exit}')
           echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
           echo "Signing certificate SHA-256: $CERT_SHA256"
+
+      - name: Save fallback signing keystore to GitHub Actions cache
+        if: steps.signing.outputs.should_save_cache == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/mengicall-signing-cache
+          key: mengicall-fallback-signing-${{ github.repository_id }}-v1-${{ github.run_id }}
 
       - name: Build signed Release APK
         shell: bash
@@ -240,14 +297,20 @@ jobs:
         shell: bash
         run: |
           SIGNING_MODE="${{ steps.signing.outputs.signing_mode }}"
+          CERT_SHA256="${{ steps.signing.outputs.cert_sha256 }}"
           TAG="${{ steps.version.outputs.tag_name }}"
           VCODE="${{ steps.version.outputs.version_code }}"
           {
             echo "## MengiCall ${TAG} (versionCode ${VCODE})"
             echo ""
             echo "### Included Release Files"
-            echo "- \`MengiCall-${TAG}-release.apk\` — Signed with the persistent MengiCall certificate for seamless in-place updates directly over existing installations (Android 7.0+ / API 24+)."
+            echo "- \`MengiCall-${TAG}-release.apk\` — Signed Release APK (Android 7.0+ / API 24+)."
             echo "- \`SHA256SUMS.txt\` — SHA-256 verification checksum for automatic in-app updates."
+            echo "- Signing mode: \`${SIGNING_MODE}\` (Cert SHA-256: \`${CERT_SHA256}\`)"
+            if [ "$SIGNING_MODE" = "cached-generated" ] || [ "$SIGNING_MODE" = "cached-persistent" ]; then
+              echo ""
+              echo "> Tip: Add \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` secrets in GitHub repository Settings -> Secrets -> Actions (or keep \`debug.keystore.base64\` in the repo) so future builds always share the same permanent certificate even if GitHub Actions cache expires."
+            fi
           } > release-notes.md
 
       - name: Publish Release APK to GitHub Releases

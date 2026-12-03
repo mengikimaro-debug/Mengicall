@@ -15,6 +15,7 @@ import com.example.core.CryptoManager
 import com.example.core.GitHubAppUpdater
 import com.example.core.GitHubReleaseInfo
 import com.example.core.HapticVibrationManager
+import com.example.data.AppThemeMode
 import com.example.data.BlockedNumberItem
 import com.example.data.CallDirection
 import com.example.data.CallLogItem
@@ -921,6 +922,11 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     // --- High-Level Security & Preferences ---
+
+    fun setThemeMode(mode: AppThemeMode) {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch { prefsRepo.setThemeMode(mode) }
+    }
 
     fun setDarkMode(enabled: Boolean) {
         HapticVibrationManager.vibrateTabSlide(appContext)

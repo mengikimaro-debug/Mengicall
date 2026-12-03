@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -15,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.core.CallNotificationManager
+import com.example.data.AppThemeMode
 import com.example.telecom.CallSessionController
 import com.example.ui.MengiCallApp
 import com.example.ui.MengiCallViewModel
@@ -42,21 +44,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.preferences
-                    .map { Pair(it.isDarkMode, it.screenShieldEnabled) }
+                    .map { Pair(it.themeMode, it.screenShieldEnabled) }
                     .distinctUntilChanged()
-                    .collect { (isDarkMode, screenShieldEnabled) ->
+                    .collect { (themeMode, screenShieldEnabled) ->
                         applyPrivacyScreenShield(screenShieldEnabled)
-                        val barStyle = if (isDarkMode) {
-                            androidx.activity.SystemBarStyle.dark(0xFF000000.toInt())
-                        } else {
-                            androidx.activity.SystemBarStyle.light(
-                                0xFFD6DEE6.toInt(),
-                                0xFFD6DEE6.toInt()
-                            )
-                        }
-                        runCatching {
-                            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-                        }
+                        applySystemBarsTheme(themeMode, resources.configuration)
                     }
             }
         }
@@ -99,6 +91,28 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemBarsTheme(viewModel.preferences.value.themeMode, newConfig)
+    }
+
+    private fun applySystemBarsTheme(themeMode: AppThemeMode, config: Configuration) {
+        val systemIsDark = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val effectiveDark = themeMode.resolveIsDark(systemIsDark)
+        val barStyle = if (effectiveDark) {
+            androidx.activity.SystemBarStyle.dark(0xFF000000.toInt())
+        } else {
+            androidx.activity.SystemBarStyle.light(
+                0xFFD6DEE6.toInt(),
+                0xFFD6DEE6.toInt()
+            )
+        }
+        runCatching {
+            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.AppThemeMode
 import com.example.data.CloudUser
 import com.example.data.MengiPreferences
 import com.example.data.SimSelectionMode
@@ -103,7 +105,7 @@ fun MengiRightOptionsPopup(
     onOpenUpdates: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectSimMode: (SimSelectionMode) -> Unit,
-    onSetDarkMode: (Boolean) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleVibration: (Boolean) -> Unit
 ) {
     val extendedColors = LocalMengiColors.current
@@ -171,8 +173,16 @@ fun MengiRightOptionsPopup(
                 SimSelectionMode.SIM_2 -> "Line 2"
             }
 
-            val activeThemeLabel = if (preferences.isDarkMode) "Dark" else "Light"
-            val activeThemeIcon = if (preferences.isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode
+            val activeThemeLabel = when (preferences.themeMode) {
+                AppThemeMode.SYSTEM -> stringResource(R.string.theme_mode_system)
+                AppThemeMode.LIGHT -> stringResource(R.string.theme_mode_light)
+                AppThemeMode.DARK -> stringResource(R.string.theme_mode_dark)
+            }
+            val activeThemeIcon = when (preferences.themeMode) {
+                AppThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                AppThemeMode.LIGHT -> Icons.Filled.LightMode
+                AppThemeMode.DARK -> Icons.Filled.DarkMode
+            }
 
             Surface(
                 modifier = Modifier
@@ -345,26 +355,68 @@ fun MengiRightOptionsPopup(
                                 exit = shrinkVertically()
                             ) {
                                 PopViewThemeSelectorRow(
-                                    isDarkMode = preferences.isDarkMode,
-                                    onSetDarkMode = { isDark ->
-                                        onSetDarkMode(isDark)
+                                    themeMode = preferences.themeMode,
+                                    onSelectThemeMode = { mode ->
+                                        onSelectThemeMode(mode)
                                         expandThemePicker = false
-                                    }
+                                    },
+                                    tagPrefix = "opt_tray_theme"
                                 )
                             }
                         }
                     }
 
-                    // Direct Side Dark Mode Toggle ("Dark mode Upande")
-                    PopViewToggleRow(
-                        icon = if (preferences.isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode,
-                        title = "Dark Mode",
-                        accentColor = if (extendedColors.isDark) Color.White else colorScheme.primary,
-                        iconBgColor = if (extendedColors.isDark) colorScheme.surfaceVariant else colorScheme.surface,
-                        checked = preferences.isDarkMode,
-                        onCheckedChange = onSetDarkMode,
-                        testTag = "opt_dark_mode_switch"
-                    )
+                    // Direct Side Theme Mode Selector (System / Light / Dark)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("opt_theme_selector_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (extendedColors.isDark) colorScheme.surface else colorScheme.surfaceVariant,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (extendedColors.isDark) colorScheme.surfaceVariant else colorScheme.surface),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = activeThemeIcon,
+                                        contentDescription = stringResource(R.string.dark_mode_title),
+                                        tint = if (extendedColors.isDark) Color.White else colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.dark_mode_title),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = colorScheme.onSurface
+                                )
+                            }
+                            PopViewThemeSelectorRow(
+                                themeMode = preferences.themeMode,
+                                onSelectThemeMode = onSelectThemeMode,
+                                containerColor = if (extendedColors.isDark) colorScheme.surfaceVariant else colorScheme.surface,
+                                tagPrefix = "opt_theme"
+                            )
+                        }
+                    }
 
                     // High-Contrast Crisp Option Rows with Mixed Matte Icon Badges
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -671,33 +723,42 @@ private fun PopViewThemeChip(
 
 @Composable
 private fun PopViewThemeSelectorRow(
-    isDarkMode: Boolean,
-    onSetDarkMode: (Boolean) -> Unit
+    themeMode: AppThemeMode,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    tagPrefix: String = "opt_theme"
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(colorScheme.surface)
+            .background(containerColor)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         PopViewSimSegment(
-            label = "Light Mode",
-            selected = !isDarkMode,
-            onClick = { onSetDarkMode(false) },
+            label = stringResource(R.string.theme_mode_system),
+            selected = themeMode == AppThemeMode.SYSTEM,
+            onClick = { onSelectThemeMode(AppThemeMode.SYSTEM) },
             modifier = Modifier
                 .weight(1f)
-                .testTag("opt_theme_light")
+                .testTag("${tagPrefix}_system")
         )
         PopViewSimSegment(
-            label = "Dark Mode",
-            selected = isDarkMode,
-            onClick = { onSetDarkMode(true) },
+            label = stringResource(R.string.theme_mode_light),
+            selected = themeMode == AppThemeMode.LIGHT,
+            onClick = { onSelectThemeMode(AppThemeMode.LIGHT) },
             modifier = Modifier
                 .weight(1f)
-                .testTag("opt_theme_dark")
+                .testTag("${tagPrefix}_light")
+        )
+        PopViewSimSegment(
+            label = stringResource(R.string.theme_mode_dark),
+            selected = themeMode == AppThemeMode.DARK,
+            onClick = { onSelectThemeMode(AppThemeMode.DARK) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("${tagPrefix}_dark")
         )
     }
 }
@@ -715,7 +776,7 @@ private fun PopViewSimSegment(
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) colorScheme.primary else colorScheme.surface
+        color = if (selected) colorScheme.primary else Color.Transparent
     ) {
         Box(
             modifier = Modifier.padding(vertical = 8.dp),

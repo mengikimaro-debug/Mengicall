@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
@@ -53,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AppThemeMode
 import com.example.data.BlockedNumberItem
 import com.example.data.MengiPreferences
 import com.example.ui.components.NextGenGlassCard
@@ -67,7 +69,7 @@ fun SettingsAndVaultSheetContent(
     preferences: MengiPreferences,
     blockedNumbers: List<BlockedNumberItem>,
     nowMillis: Long,
-    onSetDarkMode: (Boolean) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleAutoBlockUnknown: (Boolean) -> Unit,
     onToggleAutoBlockFiveCalls: (Boolean) -> Unit,
     onToggleScreenShield: (Boolean) -> Unit,
@@ -86,7 +88,7 @@ fun SettingsAndVaultSheetContent(
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Static Ultra-Matte Appearance Selector (No Dynamic / System Theme)
+        // Matte Appearance Selector (System / Light / Dark)
         NextGenGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -119,10 +121,10 @@ fun SettingsAndVaultSheetContent(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (preferences.isDarkMode) {
-                                "Solid Matte Dark palette"
-                            } else {
-                                "Solid Matte Light palette"
+                            text = when (preferences.themeMode) {
+                                AppThemeMode.SYSTEM -> "Follows system Light / Dark mode"
+                                AppThemeMode.LIGHT -> "Solid Matte Light palette"
+                                AppThemeMode.DARK -> "Solid Matte Dark palette"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -130,7 +132,7 @@ fun SettingsAndVaultSheetContent(
                     }
                 }
 
-                // 2-Way Static Matte Light / Matte Dark Selector
+                // 3-Way System / Matte Light / Matte Dark Selector
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -140,10 +142,19 @@ fun SettingsAndVaultSheetContent(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     ThemeModeOptionPill(
+                        icon = Icons.Filled.BrightnessAuto,
+                        label = stringResource(R.string.theme_mode_system),
+                        selected = preferences.themeMode == AppThemeMode.SYSTEM,
+                        onClick = { onSelectThemeMode(AppThemeMode.SYSTEM) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("theme_mode_system_btn")
+                    )
+                    ThemeModeOptionPill(
                         icon = Icons.Filled.LightMode,
                         label = stringResource(R.string.theme_mode_light),
-                        selected = !preferences.isDarkMode,
-                        onClick = { onSetDarkMode(false) },
+                        selected = preferences.themeMode == AppThemeMode.LIGHT,
+                        onClick = { onSelectThemeMode(AppThemeMode.LIGHT) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("theme_mode_light_btn")
@@ -151,8 +162,8 @@ fun SettingsAndVaultSheetContent(
                     ThemeModeOptionPill(
                         icon = Icons.Filled.DarkMode,
                         label = stringResource(R.string.theme_mode_dark),
-                        selected = preferences.isDarkMode,
-                        onClick = { onSetDarkMode(true) },
+                        selected = preferences.themeMode == AppThemeMode.DARK,
+                        onClick = { onSelectThemeMode(AppThemeMode.DARK) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("theme_mode_dark_btn")

@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.core.BackupCryptoEngine
 import com.example.core.CryptoManager
 import com.example.core.VaultBackupPayload
+import com.example.data.AppThemeMode
 import com.example.data.CallDirection
 import com.example.data.CallLogItem
 import com.example.data.ContactItem
@@ -76,6 +77,15 @@ class ExampleRobolectricTest {
         val restored = BackupCryptoEngine.decodeBackup(bundle)
         assertEquals(1, restored.contacts.size)
         assertEquals("Amina", restored.contacts.first().name)
+        assertEquals(AppThemeMode.SYSTEM, restored.preferences.themeMode)
+    }
+
+    @Test
+    fun `theme mode resolves system light and dark accurately`() {
+        assertTrue(AppThemeMode.SYSTEM.resolveIsDark(systemIsDark = true))
+        assertFalse(AppThemeMode.SYSTEM.resolveIsDark(systemIsDark = false))
+        assertFalse(AppThemeMode.LIGHT.resolveIsDark(systemIsDark = true))
+        assertTrue(AppThemeMode.DARK.resolveIsDark(systemIsDark = false))
     }
 
     @Test
