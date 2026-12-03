@@ -215,8 +215,7 @@ object CallNotificationManager {
         phoneNumber: String,
         simSlotLabel: String = "Line 1",
         useFullScreenIntent: Boolean = false,
-        isSavedContact: Boolean = true,
-        callerBadge: String = ""
+        isSavedContact: Boolean = true
     ): Notification {
         ensureChannels(context)
         val contentPending = createOpenCallPendingIntent(context, 100)
@@ -244,7 +243,7 @@ object CallNotificationManager {
             .build()
 
         val contentSubtitle = buildString {
-            append(if (callerBadge.isNotBlank()) callerBadge else "Incoming call")
+            append("Incoming call")
             append(" • ")
             append(simSlotLabel)
             if (!hideNumber && phoneNumber.isNotBlank() && displayTitle != phoneNumber) {
@@ -466,8 +465,7 @@ object CallNotificationManager {
         phoneNumber: String,
         simSlotLabel: String = "Line 1",
         useFullScreenIntent: Boolean = false,
-        isSavedContact: Boolean = true,
-        callerBadge: String = ""
+        isSavedContact: Boolean = true
     ) {
         if (!canPostNotifications(context)) return
         val notification = buildIncomingCallNotification(
@@ -476,8 +474,7 @@ object CallNotificationManager {
             phoneNumber = phoneNumber,
             simSlotLabel = simSlotLabel,
             useFullScreenIntent = useFullScreenIntent,
-            isSavedContact = isSavedContact,
-            callerBadge = callerBadge
+            isSavedContact = isSavedContact
         )
         notifyCall(context, notification)
     }

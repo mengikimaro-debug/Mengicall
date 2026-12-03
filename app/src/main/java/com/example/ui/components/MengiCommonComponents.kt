@@ -60,14 +60,16 @@ import java.util.Locale
 // Samsung One UI 8.5 Signature Squircle Shape for icons, tiles & emblems
 val OneUiSquircleShape: Shape = RoundedCornerShape(percent = 36)
 
-// Matte Mineral Contacts Avatar Palette (Zero Gloss / Non-Neon)
+// Mixed Matte Contacts Avatar Palette with Dark Gray (Zero Blue, Zero Shine)
 private val OneUiAvatarColors = listOf(
-    Color(0xFF385E83), // Matte Steel Blue
-    Color(0xFF3F7558), // Matte Sage Green
-    Color(0xFF44747E), // Matte Dusty Teal
-    Color(0xFF8F6D3C), // Matte Ochre Sand
-    Color(0xFF625D85), // Matte Dusty Violet
-    Color(0xFF526476)  // Matte Pewter Slate
+    Color(0xFF4C5058), // Matte Dark Gray
+    Color(0xFF2E6E52), // Matte Forest Emerald
+    Color(0xFF5C498F), // Matte Royal Violet
+    Color(0xFFA85444), // Matte Terracotta Coral
+    Color(0xFF9E712B), // Matte Warm Ochre
+    Color(0xFF5F636B), // Matte Charcoal Gray
+    Color(0xFF3B7A52), // Matte Forest Sage
+    Color(0xFF8F4466)  // Matte Berry Rose
 )
 
 /**
@@ -150,8 +152,7 @@ fun NextGenGlassCard(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val borderColor = accentColor ?: extended.cardBorder
-    val borderWidth = if (accentColor != null) 1.2.dp else 0.9.dp
+    val borderStroke = accentColor?.let { BorderStroke(width = 1.4.dp, color = it) }
 
     val cardModifier = if (onClick != null) {
         modifier
@@ -167,7 +168,7 @@ fun NextGenGlassCard(
         color = baseFill,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(width = borderWidth, color = borderColor)
+        border = borderStroke
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -194,6 +195,8 @@ fun NextGenIconOrb(
         extended.emergency, extended.missedAccent -> extended.emergencyContainer
         extended.favorite, extended.goldAccent -> extended.favoriteContainer
         extended.incomingAccent -> if (extended.isDark) CallGreenContainerDark else CallGreenContainerLight
+        extended.messageIconBlue, extended.tealAccent -> extended.messageContainer
+        extended.violetAccent -> extended.violetContainer
         MaterialTheme.colorScheme.secondary -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.primaryContainer
     }
@@ -270,7 +273,7 @@ fun SimCallMiniBadgePill(
     val isLine2 = simSlot == 1
     val simNumber = if (isLine2) 2 else 1
     val fgColor = if (isLine2) {
-        MaterialTheme.colorScheme.primary
+        if (extended.isDark) Color(0xFFE4E6EB) else MaterialTheme.colorScheme.primary
     } else {
         extended.incomingAccent
     }
@@ -342,7 +345,7 @@ fun NextGenSheetDragHandle() {
                 .width(42.dp)
                 .height(4.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                .background(MaterialTheme.colorScheme.outline)
         )
     }
 }

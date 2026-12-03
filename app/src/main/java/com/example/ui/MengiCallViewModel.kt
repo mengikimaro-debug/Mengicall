@@ -15,14 +15,10 @@ import com.example.core.CryptoManager
 import com.example.core.GitHubAppUpdater
 import com.example.core.GitHubReleaseInfo
 import com.example.core.HapticVibrationManager
-import com.example.core.PhoneNumberIntel
 import com.example.data.BlockedNumberItem
 import com.example.data.CallDirection
 import com.example.data.CallLogItem
 import com.example.data.CallRecordingItem
-import com.example.data.CallerIdCategory
-import com.example.data.CallerIdDirectoryRepository
-import com.example.data.CallerIdMatch
 import com.example.data.CloudBackupRepository
 import com.example.data.CloudUser
 import com.example.data.CloudVaultBackup
@@ -76,8 +72,7 @@ enum class AppDestination {
     BACKUP,
     ANALYTICS,
     FAVORITES,
-    UPDATES,
-    CALLER_ID
+    UPDATES
 }
 
 /**
@@ -96,10 +91,7 @@ data class CallConversationGroup(
     val missedCount: Int,
     val blockedCount: Int,
     val recentDirections: List<CallDirection>,
-    val isSavedContact: Boolean = false,
-    val callerIdBadge: String = "",
-    val carrierOrRegion: String = "",
-    val isSpamCaller: Boolean = false
+    val isSavedContact: Boolean = false
 )
 
 data class PendingCallRequest(
@@ -198,24 +190,6 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
     val nowMillis: StateFlow<Long> = _nowMillis.asStateFlow()
 
-    // Multi-Layer Real Caller ID Directory & Lookup Studio state
-    val callerIdDirectory: StateFlow<Map<String, CallerIdMatch>> = CallerIdDirectoryRepository.knownCallers
-
-    private val _callerIdLookupQuery = MutableStateFlow("")
-    val callerIdLookupQuery: StateFlow<String> = _callerIdLookupQuery.asStateFlow()
-
-    private val _callerIdLookupResult = MutableStateFlow<CallerIdMatch?>(null)
-    val callerIdLookupResult: StateFlow<CallerIdMatch?> = _callerIdLookupResult.asStateFlow()
-
-    private val _isCallerIdSearching = MutableStateFlow(false)
-    val isCallerIdSearching: StateFlow<Boolean> = _isCallerIdSearching.asStateFlow()
-
-    private val _dialCallerIdMatch = MutableStateFlow<CallerIdMatch?>(null)
-    val dialCallerIdMatch: StateFlow<CallerIdMatch?> = _dialCallerIdMatch.asStateFlow()
-
-    private val _isDialCallerIdSearching = MutableStateFlow(false)
-    val isDialCallerIdSearching: StateFlow<Boolean> = _isDialCallerIdSearching.asStateFlow()
-
     private var unregisterTelecomObservers: (() -> Unit)? = null
 
     val activeCall: StateFlow<ActiveCallSession?> = CallSessionController.session
@@ -249,17 +223,6 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val savedNormalizedPhones: StateFlow<Set<String>> = allContacts.map { list ->
-        buildSet {
-            list.forEach { contact ->
-                add(CryptoManager.normalizePhone(contact.phoneNumber))
-                contact.extraPhoneNumbers.forEach { extra ->
-                    add(CryptoManager.normalizePhone(extra))
-                }
-            }
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val filteredContacts: StateFlow<List<ContactItem>> = combine(
         allContacts,
@@ -345,13 +308,12 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     /**
      * Conversation-style Recent Call list: groups all Incoming, Outgoing, Missed, and Blocked calls
      * per unique phone number (strictly 1 conversation thread row per phone number, newest first),
-     * automatically enriched with Saved Contacts + Multi-Layer MengiCall Caller ID + Carrier Intel.
+     * automatically enriched with Saved Contacts.
      */
     val groupedRecentConversations: StateFlow<List<CallConversationGroup>> = combine(
         filteredRecentCalls,
-        allContacts,
-        callerIdDirectory
-    ) { calls, contacts, callerDirectory ->
+        allContacts
+    ) { calls, contacts ->
         val contactNameByNormalized = buildMap {
             contacts.forEach { c ->
                 val primaryKey = CryptoManager.normalizePhone(c.phoneNumber)
@@ -376,7 +338,6 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
                 val threadCalls = threadCallsRaw.sortedByDescending { it.timestamp }
                 val latest = threadCalls.first()
                 val savedName = contactNameByNormalized[normalizedKey]
-                val callerMatch = if (savedName == null) callerDirectory[normalizedKey] else null
                 val logCachedName = threadCalls.firstOrNull {
                     it.callerName.isNotBlank() &&
                         CryptoManager.normalizePhone(it.callerName) != normalizedKey &&
@@ -385,23 +346,8 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
                 }?.callerName
 
                 val bestName = savedName
-                    ?: callerMatch?.takeIf { it.hasIdentifiedName }?.displayName
                     ?: logCachedName
                     ?: latest.callerName.ifBlank { latest.phoneNumber }
-
-                val carrierIntel = if (savedName == null) {
-                    callerMatch?.carrierOrRegion?.ifBlank { null }
-                        ?: PhoneNumberIntel.resolve(latest.phoneNumber)?.formattedSummary.orEmpty()
-                } else {
-                    ""
-                }
-                val idBadge = when {
-                    savedName != null -> ""
-                    callerMatch?.isSpam == true -> "Spam / Scam"
-                    callerMatch?.hasIdentifiedName == true -> callerMatch.source.badgeLabel
-                    !logCachedName.isNullOrBlank() -> "Caller ID"
-                    else -> ""
-                }
 
                 var inCount = 0
                 var outCount = 0
@@ -428,10 +374,7 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
                     missedCount = missedCount,
                     blockedCount = blockedCount,
                     recentDirections = threadCalls.take(4).map { it.direction },
-                    isSavedContact = savedName != null,
-                    callerIdBadge = idBadge,
-                    carrierOrRegion = carrierIntel,
-                    isSpamCaller = callerMatch?.isSpam == true
+                    isSavedContact = savedName != null
                 )
             }
             .sortedByDescending { it.latestCall.timestamp }
@@ -441,9 +384,8 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     val dialCallLogMatches: StateFlow<List<CallConversationGroup>> = combine(
         allCombinedCallLogs,
         allContacts,
-        callerIdDirectory,
         _dialInput
-    ) { calls, contacts, callerDirectory, input ->
+    ) { calls, contacts, input ->
         val rawDigits = input.filter { it.isDigit() }
         if (rawDigits.isEmpty()) return@combine emptyList()
         val localCore = if (rawDigits.startsWith("0") && rawDigits.length >= 2) rawDigits.drop(1) else ""
@@ -468,14 +410,12 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
                 val threadCalls = threadCallsRaw.sortedByDescending { it.timestamp }
                 val latest = threadCalls.first()
                 val savedName = contactNameByNormalized[normalizedKey]
-                val callerMatch = if (savedName == null) callerDirectory[normalizedKey] else null
                 val logCachedName = threadCalls.firstOrNull {
                     it.callerName.isNotBlank() &&
                         CryptoManager.normalizePhone(it.callerName) != normalizedKey &&
                         !it.callerName.equals("Unknown", ignoreCase = true)
                 }?.callerName
                 val bestName = savedName
-                    ?: callerMatch?.takeIf { it.hasIdentifiedName }?.displayName
                     ?: logCachedName
                     ?: latest.callerName.ifBlank { latest.phoneNumber }
 
@@ -512,15 +452,7 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
                     missedCount = missedCount,
                     blockedCount = blockedCount,
                     recentDirections = threadCalls.take(4).map { it.direction },
-                    isSavedContact = savedName != null,
-                    callerIdBadge = if (savedName == null && callerMatch?.hasIdentifiedName == true) {
-                        if (callerMatch.isSpam) "Spam / Scam" else callerMatch.source.badgeLabel
-                    } else "",
-                    carrierOrRegion = if (savedName == null) {
-                        callerMatch?.carrierOrRegion?.ifBlank { null }
-                            ?: PhoneNumberIntel.resolve(latest.phoneNumber)?.formattedSummary.orEmpty()
-                    } else "",
-                    isSpamCaller = savedName == null && callerMatch?.isSpam == true
+                    isSavedContact = savedName != null
                 )
             }
             .sortedByDescending { it.latestCall.timestamp }
@@ -565,93 +497,10 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         runCatching { CallNotificationManager.ensureChannels(appContext) }
-        viewModelScope.launch(Dispatchers.IO + safeScopeHandler) {
-            CallerIdDirectoryRepository.ensureLoaded(appContext)
-        }
         viewModelScope.launch(safeScopeHandler) {
             prefsRepo.preferencesFlow.collect { prefs ->
                 HapticVibrationManager.setEnabled(prefs.vibrationEnabled)
                 CallNotificationManager.setHideSavedCallerNumber(prefs.hideSavedCallerNumberInCalls)
-                CallSessionController.setAutoCallerIdLookupEnabled(prefs.autoCallerIdLookupEnabled)
-            }
-        }
-
-        // Automatically enrich unsaved recent call numbers with real Caller ID (PhoneLookup + MengiCall Cloud ID)
-        viewModelScope.launch(safeScopeHandler) {
-            combine(allCombinedCallLogs, savedNormalizedPhones, cloudUser) { logs, savedSet, _ ->
-                logs.asSequence()
-                    .map { it.phoneNumber.trim() }
-                    .filter { it.isNotBlank() && !savedSet.contains(CryptoManager.normalizePhone(it)) }
-                    .distinctBy { CryptoManager.normalizePhone(it) }
-                    .take(15)
-                    .toList()
-            }.collect { unsavedList ->
-                if (unsavedList.isNotEmpty() && preferences.value.autoCallerIdLookupEnabled) {
-                    delay(650L)
-                    runCatching {
-                        CallerIdDirectoryRepository.batchLookupUnsavedNumbers(
-                            context = appContext,
-                            unsavedPhones = unsavedList,
-                            maxLookups = 15
-                        )
-                    }
-                }
-            }
-        }
-
-        // Live Dialpad Caller ID resolver when typing an unsaved 7+ digit number
-        viewModelScope.launch(safeScopeHandler) {
-            _dialInput.collect { raw ->
-                val digits = raw.filter { it.isDigit() }
-                if (digits.length < 7 || CallSessionController.isUssdCode(raw)) {
-                    _dialCallerIdMatch.value = null
-                    _isDialCallerIdSearching.value = false
-                    return@collect
-                }
-                val norm = CryptoManager.normalizePhone(raw)
-                if (savedNormalizedPhones.value.contains(norm)) {
-                    _dialCallerIdMatch.value = null
-                    _isDialCallerIdSearching.value = false
-                    return@collect
-                }
-                // Show instant cached or carrier info immediately
-                val cached = CallerIdDirectoryRepository.getCachedMatch(appContext, raw)
-                if (cached != null && cached.hasIdentifiedName) {
-                    _dialCallerIdMatch.value = cached
-                    _isDialCallerIdSearching.value = false
-                    return@collect
-                }
-                val intel = PhoneNumberIntel.resolve(raw)?.formattedSummary.orEmpty()
-                if (intel.isNotBlank()) {
-                    _dialCallerIdMatch.value = CallerIdMatch(
-                        normalizedPhone = norm,
-                        phoneNumber = raw,
-                        displayName = "",
-                        source = com.example.data.CallerIdSource.CARRIER_INTEL,
-                        carrierOrRegion = intel,
-                        reportCount = 0
-                    )
-                }
-                if (preferences.value.autoCallerIdLookupEnabled && digits.length >= 9) {
-                    delay(450L)
-                    if (_dialInput.value != raw) return@collect
-                    _isDialCallerIdSearching.value = true
-                    val found = runCatching {
-                        CallerIdDirectoryRepository.lookupCaller(
-                            context = appContext,
-                            phoneNumber = raw,
-                            allowCloudLookup = true,
-                            cloudTimeoutMs = 2400L
-                        )
-                    }.getOrNull()
-                    if (_dialInput.value == raw) {
-                        if (found != null) {
-                            _dialCallerIdMatch.value = found
-                            if (found.hasIdentifiedName) CallSessionController.cacheCallerIdMatch(found)
-                        }
-                        _isDialCallerIdSearching.value = false
-                    }
-                }
             }
         }
 
@@ -1078,16 +927,6 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { prefsRepo.setDarkMode(enabled) }
     }
 
-    fun setThemeMode(mode: com.example.data.AppThemeMode) {
-        HapticVibrationManager.vibrateTabSlide(appContext)
-        viewModelScope.launch { prefsRepo.setThemeMode(mode) }
-    }
-
-    fun setUseDynamicSystemColors(enabled: Boolean) {
-        HapticVibrationManager.vibrateTabSlide(appContext)
-        viewModelScope.launch { prefsRepo.setUseDynamicSystemColors(enabled) }
-    }
-
     fun setAutoBlockUnknown(enabled: Boolean) {
         HapticVibrationManager.vibrateTabSlide(appContext)
         viewModelScope.launch { prefsRepo.setAutoBlockUnknown(enabled) }
@@ -1128,136 +967,6 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         HapticVibrationManager.vibrateTabSlide(appContext)
         CallNotificationManager.setHideSavedCallerNumber(enabled)
         viewModelScope.launch { prefsRepo.setHideSavedCallerNumberInCalls(enabled) }
-    }
-
-    fun setAutoCallerIdLookupEnabled(enabled: Boolean) {
-        HapticVibrationManager.vibrateTabSlide(appContext)
-        CallSessionController.setAutoCallerIdLookupEnabled(enabled)
-        viewModelScope.launch { prefsRepo.setAutoCallerIdLookupEnabled(enabled) }
-    }
-
-    fun updateCallerIdLookupQuery(query: String) {
-        _callerIdLookupQuery.value = query
-    }
-
-    fun lookupPhoneNumberCallerId(phoneNumber: String, showFeedback: Boolean = true) {
-        val cleaned = phoneNumber.trim()
-        val norm = CryptoManager.normalizePhone(cleaned)
-        if (norm.length < 6) {
-            if (showFeedback) showStatus("Enter a valid phone number to search Caller ID")
-            return
-        }
-        _callerIdLookupQuery.value = cleaned
-        HapticVibrationManager.vibrateDialKey(appContext)
-        viewModelScope.launch(safeScopeHandler) {
-            _isCallerIdSearching.value = true
-            // Check saved contacts first
-            val savedContact = allContacts.value.firstOrNull { c ->
-                CryptoManager.normalizePhone(c.phoneNumber) == norm ||
-                    c.extraPhoneNumbers.any { CryptoManager.normalizePhone(it) == norm }
-            }
-            if (savedContact != null) {
-                val intel = PhoneNumberIntel.resolve(cleaned)?.formattedSummary.orEmpty()
-                _callerIdLookupResult.value = CallerIdMatch(
-                    normalizedPhone = norm,
-                    phoneNumber = cleaned,
-                    displayName = savedContact.name,
-                    category = CallerIdCategory.PERSONAL,
-                    source = com.example.data.CallerIdSource.SAVED_CONTACT,
-                    carrierOrRegion = intel,
-                    reportCount = 1
-                )
-                _isCallerIdSearching.value = false
-                return@launch
-            }
-
-            val found = CallerIdDirectoryRepository.lookupCaller(
-                context = appContext,
-                phoneNumber = cleaned,
-                allowCloudLookup = true,
-                cloudTimeoutMs = 3500L
-            )
-            _callerIdLookupResult.value = found
-            _isCallerIdSearching.value = false
-            if (found != null && found.hasIdentifiedName) {
-                CallSessionController.cacheCallerIdMatch(found)
-                if (showFeedback) showStatus("Identified: ${found.displayName}")
-            } else if (showFeedback) {
-                val hint = if (cloudUser.value == null) {
-                    "Not identified yet — sign in with Google to search Cloud Caller ID or tag this number"
-                } else {
-                    "No name found yet — you can identify & tag this number"
-                }
-                showStatus(hint)
-            }
-        }
-    }
-
-    fun lookupDialInputCallerId(phoneNumber: String) {
-        val cleaned = phoneNumber.trim()
-        if (CryptoManager.normalizePhone(cleaned).length < 6) return
-        HapticVibrationManager.vibrateDialKey(appContext)
-        viewModelScope.launch(safeScopeHandler) {
-            _isDialCallerIdSearching.value = true
-            val found = CallerIdDirectoryRepository.lookupCaller(
-                context = appContext,
-                phoneNumber = cleaned,
-                allowCloudLookup = true,
-                cloudTimeoutMs = 3200L
-            )
-            if (_dialInput.value.trim() == cleaned) {
-                _dialCallerIdMatch.value = found
-            }
-            _isDialCallerIdSearching.value = false
-            if (found != null && found.hasIdentifiedName) {
-                CallSessionController.cacheCallerIdMatch(found)
-                showStatus("Caller ID: ${found.displayName}")
-            } else {
-                showStatus(
-                    if (cloudUser.value == null) "Sign in with Google in Caller ID to search the online directory"
-                    else "No Caller ID name found yet for $cleaned"
-                )
-            }
-        }
-    }
-
-    fun identifyUnknownCaller(
-        phoneNumber: String,
-        displayName: String,
-        category: CallerIdCategory = CallerIdCategory.PERSONAL,
-        markAsSpam: Boolean = category == CallerIdCategory.SPAM
-    ) {
-        HapticVibrationManager.vibrateCallAnswered(appContext)
-        viewModelScope.launch(safeScopeHandler) {
-            _isCallerIdSearching.value = true
-            val res = CallerIdDirectoryRepository.identifyAndPublishCaller(
-                context = appContext,
-                phoneNumber = phoneNumber,
-                displayName = displayName,
-                category = category,
-                markAsSpam = markAsSpam
-            )
-            _isCallerIdSearching.value = false
-            res.onSuccess { match ->
-                CallSessionController.cacheCallerIdMatch(match)
-                if (CryptoManager.normalizePhone(_callerIdLookupQuery.value) == match.normalizedPhone ||
-                    _callerIdLookupResult.value?.normalizedPhone == match.normalizedPhone
-                ) {
-                    _callerIdLookupResult.value = match
-                }
-                if (CryptoManager.normalizePhone(_dialInput.value) == match.normalizedPhone) {
-                    _dialCallerIdMatch.value = match
-                }
-                val cloudNote = if (match.source == com.example.data.CallerIdSource.CLOUD_COMMUNITY) {
-                    " & shared to MengiCall Caller ID"
-                } else {
-                    ""
-                }
-                showStatus("Saved Caller ID: ${match.displayName}$cloudNote")
-            }.onFailure { err ->
-                showStatus(err.message ?: "Could not save Caller ID")
-            }
-        }
     }
 
     fun setSimSelectionMode(mode: SimSelectionMode) {

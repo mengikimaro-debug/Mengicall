@@ -2,6 +2,6 @@
 <resources>
 
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
-        <item name="android:windowBackground">#F3F1EC</item>
+        <item name="android:windowBackground">#000000</item>
     </style>
 </resources>

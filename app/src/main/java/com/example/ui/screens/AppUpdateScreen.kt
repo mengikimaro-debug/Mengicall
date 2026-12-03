@@ -4,8 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +68,7 @@ import com.example.R
 import com.example.core.AndroidAuthoritySnapshot
 import com.example.core.AppUpdateState
 import com.example.core.AuthorityActionType
+import com.example.core.GitHubAppUpdater
 import com.example.core.GitHubReleaseInfo
 import com.example.ui.components.MengiMotion
 import com.example.ui.components.mengiKineticCascade
@@ -93,9 +96,13 @@ fun AppUpdateScreenContent(
     onUpgradeSystemAll: () -> Unit,
     onInvokeAuthorityAction: (AuthorityActionType) -> Unit
 ) {
+    val context = LocalContext.current
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
     val matteAccent = extendedColors.messageIconBlue
+    val installedSigningKey = remember(context) {
+        GitHubAppUpdater.getInstalledSigningKeyShortId(context)
+    }
 
     val isBusy = updateState is AppUpdateState.Checking ||
         updateState is AppUpdateState.Downloading ||
@@ -156,27 +163,18 @@ fun AppUpdateScreenContent(
             shape = RoundedCornerShape(30.dp),
             color = colorScheme.surface,
             tonalElevation = 0.dp,
-            shadowElevation = if (extendedColors.isDark) 4.dp else 2.dp,
-            border = BorderStroke(1.dp, statusTint.copy(alpha = if (extendedColors.isDark) 0.34f else 0.24f))
+            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    statusTint.copy(alpha = if (extendedColors.isDark) 0.20f else 0.12f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.5f, size.height * 0.14f),
-                                radius = size.width * 0.72f
-                            ),
-                            center = Offset(size.width * 0.5f, size.height * 0.14f),
-                            radius = size.width * 0.72f
-                        )
-                    }
+                modifier = Modifier.fillMaxWidth()
             ) {
+                val statusContainerColor = when (updateState) {
+                    is AppUpdateState.UpToDate, is AppUpdateState.Installed -> extendedColors.incomingContainer
+                    is AppUpdateState.Error -> extendedColors.emergencyContainer
+                    is AppUpdateState.PermissionRequired -> colorScheme.tertiaryContainer
+                    else -> colorScheme.primaryContainer
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -184,11 +182,11 @@ fun AppUpdateScreenContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Status Pill at top
+                    // Solid Flat Status Pill at top
                     Surface(
                         shape = RoundedCornerShape(99.dp),
-                        color = statusTint.copy(alpha = if (extendedColors.isDark) 0.22f else 0.13f),
-                        border = BorderStroke(0.8.dp, statusTint.copy(alpha = 0.35f))
+                        color = statusContainerColor,
+                        border = BorderStroke(0.9.dp, extendedColors.cardBorder)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -271,7 +269,7 @@ fun AppUpdateScreenContent(
                             }
                         } else {
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
+                                text = "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE} • Key $installedSigningKey",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Medium
@@ -284,7 +282,10 @@ fun AppUpdateScreenContent(
                     // Live Animated Headline Banner
                     AnimatedContent(
                         targetState = updateStatusHeadline(updateState),
-                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+                        transitionSpec = {
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(160)) togetherWith
+                                scaleOut(targetScale = 0.97f, animationSpec = tween(120))
+                        },
                         label = "update_headline_anim"
                     ) { headline ->
                         Text(
@@ -339,7 +340,7 @@ fun AppUpdateScreenContent(
                                         .height(8.dp)
                                         .clip(RoundedCornerShape(99.dp)),
                                     color = statusTint,
-                                    trackColor = statusTint.copy(alpha = 0.16f),
+                                    trackColor = colorScheme.surfaceVariant,
                                     strokeCap = StrokeCap.Round
                                 )
                             }
@@ -354,7 +355,7 @@ fun AppUpdateScreenContent(
                                     .height(7.dp)
                                     .clip(RoundedCornerShape(99.dp)),
                                 color = statusTint,
-                                trackColor = statusTint.copy(alpha = 0.16f),
+                                trackColor = colorScheme.surfaceVariant,
                                 strokeCap = StrokeCap.Round
                             )
                         }
@@ -411,7 +412,7 @@ fun AppUpdateScreenContent(
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = matteAccent,
-                                    contentColor = Color.White
+                                    contentColor = colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -444,7 +445,7 @@ fun AppUpdateScreenContent(
                                         shape = RoundedCornerShape(18.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = matteAccent,
-                                            contentColor = Color.White
+                                            contentColor = colorScheme.onPrimary
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
@@ -493,9 +494,9 @@ fun AppUpdateScreenContent(
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = matteAccent,
-                                    contentColor = Color.White,
-                                    disabledContainerColor = matteAccent.copy(alpha = 0.45f),
-                                    disabledContentColor = Color.White
+                                    contentColor = colorScheme.onPrimary,
+                                    disabledContainerColor = colorScheme.surfaceVariant,
+                                    disabledContentColor = colorScheme.onSurfaceVariant
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -506,7 +507,7 @@ fun AppUpdateScreenContent(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         strokeWidth = 2.2.dp,
-                                        color = Color.White
+                                        color = colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
@@ -574,7 +575,7 @@ fun AppUpdateScreenContent(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(matteAccent.copy(alpha = 0.14f)),
+                            .background(colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -607,11 +608,12 @@ fun AppUpdateScreenContent(
 
                 // Install Unknown Apps Readiness Row
                 val installColor = if (canInstallPackages) extendedColors.incomingAccent else colorScheme.tertiary
+                val installBg = if (canInstallPackages) extendedColors.incomingContainer else colorScheme.tertiaryContainer
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    color = installColor.copy(alpha = if (extendedColors.isDark) 0.15f else 0.10f),
-                    border = BorderStroke(0.9.dp, installColor.copy(alpha = 0.30f))
+                    color = installBg,
+                    border = BorderStroke(0.9.dp, extendedColors.cardBorder)
                 ) {
                     Row(
                         modifier = Modifier

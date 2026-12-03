@@ -175,7 +175,7 @@ fun CallerProfilePopupDialog(
             shape = RoundedCornerShape(28.dp),
             color = colorScheme.surface,
             tonalElevation = 0.dp,
-            shadowElevation = 18.dp,
+            shadowElevation = 0.dp,
             border = BorderStroke(0.75.dp, colorScheme.outline)
         ) {
             Column(
@@ -369,8 +369,8 @@ fun CallerProfilePopupDialog(
                                     if (whatsAppPresence.hasWhatsAppBusiness) {
                                         ProfileBadgePill(
                                             text = "WA Business",
-                                            bgColor = if (extendedColors.isDark) Color(0xFF1B2D32) else Color(0xFFDCEAEA),
-                                            fgColor = if (extendedColors.isDark) Color(0xFFA0CBD4) else Color(0xFF28555E)
+                                            bgColor = if (extendedColors.isDark) Color(0xFF2E3236) else Color(0xFFDCEAEA),
+                                            fgColor = if (extendedColors.isDark) Color(0xFFDCE0E5) else Color(0xFF28555E)
                                         )
                                     }
                                 }
@@ -427,7 +427,7 @@ fun CallerProfilePopupDialog(
                         ProfileActionChip(
                             icon = Icons.AutoMirrored.Filled.Chat,
                             label = "SMS",
-                            containerColor = colorScheme.surfaceVariant,
+                            containerColor = extendedColors.messageContainer,
                             contentColor = extendedColors.messageIconBlue,
                             modifier = Modifier
                                 .weight(1f)
@@ -437,8 +437,8 @@ fun CallerProfilePopupDialog(
                         ProfileActionChip(
                             icon = if (matchedContact != null) Icons.Filled.Edit else Icons.Filled.PersonAdd,
                             label = if (matchedContact != null) "Edit" else "Save",
-                            containerColor = colorScheme.surfaceVariant,
-                            contentColor = colorScheme.onSurface,
+                            containerColor = if (extendedColors.isDark) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                            contentColor = if (extendedColors.isDark) Color.White else colorScheme.onSurface,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("profile_popup_edit_save_btn"),
@@ -447,8 +447,8 @@ fun CallerProfilePopupDialog(
                         ProfileActionChip(
                             icon = Icons.Filled.Share,
                             label = "Share",
-                            containerColor = colorScheme.surfaceVariant,
-                            contentColor = colorScheme.onSurface,
+                            containerColor = if (extendedColors.isDark) extendedColors.violetContainer else colorScheme.surfaceVariant,
+                            contentColor = if (extendedColors.isDark) Color(0xFFD5C7FF) else colorScheme.onSurface,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("profile_popup_share_btn"),
@@ -506,7 +506,7 @@ fun CallerProfilePopupDialog(
                                     onClick = { onOpenWhatsApp(primaryPhone, true) },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF3B6D78),
+                                        containerColor = if (extendedColors.isDark) Color(0xFF42464D) else Color(0xFF3B6D78),
                                         contentColor = Color.White
                                     ),
                                     modifier = Modifier

@@ -21,16 +21,8 @@ private val Context.mengiPrefsDataStore: DataStore<Preferences> by preferencesDa
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
-enum class AppThemeMode {
-    SYSTEM,
-    LIGHT,
-    DARK
-}
-
 data class MengiPreferences(
     val isDarkMode: Boolean = true,
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val useDynamicSystemColors: Boolean = true,
     val autoBlockUnknown: Boolean = true,
     val autoBlockFiveCallsEnabled: Boolean = true,
     val instantIncomingScreenEnabled: Boolean = true,
@@ -43,16 +35,13 @@ data class MengiPreferences(
     val githubRepo: String = "",
     val messagePopupViewEnabled: Boolean = true,
     val preferMengitexApp: Boolean = true,
-    val hideSavedCallerNumberInCalls: Boolean = false,
-    val autoCallerIdLookupEnabled: Boolean = true
+    val hideSavedCallerNumberInCalls: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
 
     private object Keys {
         val DARK_MODE = booleanPreferencesKey("is_dark_mode")
-        val THEME_MODE = stringPreferencesKey("app_theme_mode")
-        val DYNAMIC_SYSTEM_COLORS = booleanPreferencesKey("use_dynamic_system_colors")
         val AUTO_BLOCK_UNKNOWN = booleanPreferencesKey("auto_block_unknown")
         val AUTO_BLOCK_FIVE_CALLS = booleanPreferencesKey("auto_block_five_calls")
         val INSTANT_INCOMING_SCREEN = booleanPreferencesKey("instant_incoming_screen")
@@ -67,7 +56,6 @@ class UserPreferencesRepository(private val context: Context) {
         val MESSAGE_POPUP_VIEW = booleanPreferencesKey("message_popup_view_enabled")
         val PREFER_MENGITEX_APP = booleanPreferencesKey("prefer_mengitex_app")
         val HIDE_SAVED_CALLER_NUMBER = booleanPreferencesKey("hide_saved_caller_number_in_calls")
-        val AUTO_CALLER_ID_LOOKUP = booleanPreferencesKey("auto_caller_id_lookup_enabled")
     }
 
     private val safeDataFlow: Flow<Preferences> = context.mengiPrefsDataStore.data
@@ -86,15 +74,8 @@ class UserPreferencesRepository(private val context: Context) {
             if (simModeName != null) SimSelectionMode.valueOf(simModeName) else SimSelectionMode.ASK_EVERY_TIME
         }.getOrDefault(SimSelectionMode.ASK_EVERY_TIME)
 
-        val savedThemeModeName = prefs[Keys.THEME_MODE]
-        val resolvedThemeMode = runCatching {
-            if (savedThemeModeName != null) AppThemeMode.valueOf(savedThemeModeName) else AppThemeMode.SYSTEM
-        }.getOrDefault(AppThemeMode.SYSTEM)
-
         MengiPreferences(
             isDarkMode = prefs[Keys.DARK_MODE] ?: true,
-            themeMode = resolvedThemeMode,
-            useDynamicSystemColors = prefs[Keys.DYNAMIC_SYSTEM_COLORS] ?: true,
             autoBlockUnknown = prefs[Keys.AUTO_BLOCK_UNKNOWN] ?: true,
             autoBlockFiveCallsEnabled = prefs[Keys.AUTO_BLOCK_FIVE_CALLS] ?: true,
             instantIncomingScreenEnabled = prefs[Keys.INSTANT_INCOMING_SCREEN] ?: true,
@@ -107,8 +88,7 @@ class UserPreferencesRepository(private val context: Context) {
             githubRepo = prefs[Keys.GITHUB_REPO] ?: "",
             messagePopupViewEnabled = prefs[Keys.MESSAGE_POPUP_VIEW] ?: true,
             preferMengitexApp = prefs[Keys.PREFER_MENGITEX_APP] ?: true,
-            hideSavedCallerNumberInCalls = prefs[Keys.HIDE_SAVED_CALLER_NUMBER] ?: false,
-            autoCallerIdLookupEnabled = prefs[Keys.AUTO_CALLER_ID_LOOKUP] ?: true
+            hideSavedCallerNumberInCalls = prefs[Keys.HIDE_SAVED_CALLER_NUMBER] ?: false
         )
     }
 
@@ -118,20 +98,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDarkMode(enabled: Boolean) {
         context.mengiPrefsDataStore.edit {
             it[Keys.DARK_MODE] = enabled
-            it[Keys.THEME_MODE] = if (enabled) AppThemeMode.DARK.name else AppThemeMode.LIGHT.name
         }
-    }
-
-    suspend fun setThemeMode(mode: AppThemeMode) {
-        context.mengiPrefsDataStore.edit {
-            it[Keys.THEME_MODE] = mode.name
-            if (mode == AppThemeMode.DARK) it[Keys.DARK_MODE] = true
-            else if (mode == AppThemeMode.LIGHT) it[Keys.DARK_MODE] = false
-        }
-    }
-
-    suspend fun setUseDynamicSystemColors(enabled: Boolean) {
-        context.mengiPrefsDataStore.edit { it[Keys.DYNAMIC_SYSTEM_COLORS] = enabled }
     }
 
     suspend fun setAutoBlockUnknown(enabled: Boolean) {
@@ -186,15 +153,9 @@ class UserPreferencesRepository(private val context: Context) {
         context.mengiPrefsDataStore.edit { it[Keys.HIDE_SAVED_CALLER_NUMBER] = enabled }
     }
 
-    suspend fun setAutoCallerIdLookupEnabled(enabled: Boolean) {
-        context.mengiPrefsDataStore.edit { it[Keys.AUTO_CALLER_ID_LOOKUP] = enabled }
-    }
-
     suspend fun restoreFromBackup(restored: MengiPreferences) {
         context.mengiPrefsDataStore.edit { prefs ->
             prefs[Keys.DARK_MODE] = restored.isDarkMode
-            prefs[Keys.THEME_MODE] = restored.themeMode.name
-            prefs[Keys.DYNAMIC_SYSTEM_COLORS] = restored.useDynamicSystemColors
             prefs[Keys.AUTO_BLOCK_UNKNOWN] = restored.autoBlockUnknown
             prefs[Keys.AUTO_BLOCK_FIVE_CALLS] = restored.autoBlockFiveCallsEnabled
             prefs[Keys.INSTANT_INCOMING_SCREEN] = restored.instantIncomingScreenEnabled
@@ -206,7 +167,6 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.MESSAGE_POPUP_VIEW] = restored.messagePopupViewEnabled
             prefs[Keys.PREFER_MENGITEX_APP] = restored.preferMengitexApp
             prefs[Keys.HIDE_SAVED_CALLER_NUMBER] = restored.hideSavedCallerNumberInCalls
-            prefs[Keys.AUTO_CALLER_ID_LOOKUP] = restored.autoCallerIdLookupEnabled
         }
     }
 

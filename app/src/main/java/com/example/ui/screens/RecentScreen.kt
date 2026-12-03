@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
@@ -37,9 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -128,33 +124,40 @@ fun RecentScreen(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val extended = LocalMengiColors.current
+            val scheme = MaterialTheme.colorScheme
             RecentFilterPill(
                 label = "All",
                 selected = selectedFilter == RecentFilter.ALL,
+                selectedColor = scheme.primary,
                 onClick = { onSelectFilter(RecentFilter.ALL) },
                 tag = "filter_recent_all"
             )
             RecentFilterPill(
                 label = "In",
                 selected = selectedFilter == RecentFilter.INCOMING,
+                selectedColor = extended.incomingAccent,
                 onClick = { onSelectFilter(RecentFilter.INCOMING) },
                 tag = "filter_recent_incoming"
             )
             RecentFilterPill(
                 label = "Out",
                 selected = selectedFilter == RecentFilter.OUTGOING,
+                selectedColor = extended.indigoAccent,
                 onClick = { onSelectFilter(RecentFilter.OUTGOING) },
                 tag = "filter_recent_outgoing"
             )
             RecentFilterPill(
                 label = "Missed",
                 selected = selectedFilter == RecentFilter.MISSED,
+                selectedColor = extended.missedAccent,
                 onClick = { onSelectFilter(RecentFilter.MISSED) },
                 tag = "filter_recent_missed"
             )
             RecentFilterPill(
                 label = "Blocked",
                 selected = selectedFilter == RecentFilter.BLOCKED,
+                selectedColor = extended.violetAccent,
                 onClick = { onSelectFilter(RecentFilter.BLOCKED) },
                 tag = "filter_recent_blocked"
             )
@@ -163,13 +166,13 @@ fun RecentScreen(
         AnimatedContent(
             targetState = contentState,
             transitionSpec = {
-                (fadeIn(tween(220)) + scaleIn(
+                scaleIn(
                     initialScale = 0.96f,
                     animationSpec = MengiMotion.spatialSpring()
-                )) togetherWith (fadeOut(tween(150)) + scaleOut(
+                ) togetherWith scaleOut(
                     targetScale = 0.97f,
                     animationSpec = tween(150)
-                ))
+                )
             },
             label = "recent_list_state_transition",
             modifier = Modifier.fillMaxSize()
@@ -218,9 +221,9 @@ fun RecentScreen(
                                 onOpenMessage = { onOpenMessage(conversation.phoneNumber, conversation.displayName) },
                                 modifier = Modifier
                                     .animateItem(
-                                        fadeInSpec = tween(220),
+                                        fadeInSpec = null,
                                         placementSpec = MengiMotion.itemPlacementSpring,
-                                        fadeOutSpec = tween(180)
+                                        fadeOutSpec = null
                                     )
                                     .mengiRecentCallLogMotion(
                                         listState = listState,
@@ -241,6 +244,7 @@ fun RecentScreen(
 private fun RecentFilterPill(
     label: String,
     selected: Boolean,
+    selectedColor: Color,
     onClick: () -> Unit,
     tag: String,
     modifier: Modifier = Modifier
@@ -249,17 +253,12 @@ private fun RecentFilterPill(
     val colorScheme = MaterialTheme.colorScheme
 
     val bgColor by animateColorAsState(
-        targetValue = if (selected) colorScheme.primary else colorScheme.surface,
+        targetValue = if (selected) selectedColor else colorScheme.surface,
         animationSpec = tween(220),
         label = "recent_filter_bg_$tag"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) colorScheme.primary else extendedColors.cardBorder,
-        animationSpec = tween(220),
-        label = "recent_filter_border_$tag"
-    )
     val textColor by animateColorAsState(
-        targetValue = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+        targetValue = if (selected) Color.White else colorScheme.onSurfaceVariant,
         animationSpec = tween(200),
         label = "recent_filter_text_$tag"
     )
@@ -280,11 +279,8 @@ private fun RecentFilterPill(
             .testTag(tag),
         shape = RoundedCornerShape(22.dp),
         color = bgColor,
-        shadowElevation = if (selected) 3.dp else 0.dp,
-        border = BorderStroke(
-            width = if (selected) 1.1.dp else 0.9.dp,
-            color = borderColor
-        )
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -296,7 +292,7 @@ private fun RecentFilterPill(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(colorScheme.onPrimary.copy(alpha = 0.9f))
+                        .background(colorScheme.onPrimary)
                 )
             }
             Text(
@@ -326,9 +322,10 @@ private fun CallConversationRowCard(
     val latest = conversation.latestCall
     val latestIsMissed = latest.direction == CallDirection.MISSED
     val latestIsBlocked = latest.direction == CallDirection.BLOCKED
+    val outgoingAccent = if (extendedColors.isDark) Color(0xFFD8DBE2) else colorScheme.primary
     val directionAccent = when (latest.direction) {
         CallDirection.INCOMING -> extendedColors.incomingAccent
-        CallDirection.OUTGOING -> colorScheme.primary
+        CallDirection.OUTGOING -> outgoingAccent
         CallDirection.MISSED -> extendedColors.missedAccent
         CallDirection.BLOCKED -> extendedColors.missedAccent
     }
@@ -353,36 +350,29 @@ private fun CallConversationRowCard(
                     .width(3.5.dp)
                     .height(34.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(directionAccent.copy(alpha = if (latestIsMissed || latestIsBlocked) 0.95f else 0.65f))
+                    .background(directionAccent)
             )
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            // Avatar with subtle breathing halo on top missed call
+            // Avatar with clean solid ring on top missed call (zero alpha glow)
             Box(contentAlignment = Alignment.Center) {
                 if (latestIsMissed && isTopRecent) {
                     val haloScale = rememberMengiBreathingFloat(
                         minValue = 1.02f,
-                        maxValue = 1.15f,
+                        maxValue = 1.10f,
                         durationMillis = 1900,
-                        label = "missed_halo_scale"
-                    )
-                    val haloAlpha = rememberMengiBreathingFloat(
-                        minValue = 0.14f,
-                        maxValue = 0.42f,
-                        durationMillis = 1900,
-                        label = "missed_halo_alpha"
+                        label = "missed_ring_scale"
                     )
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(50.dp)
                             .graphicsLayer {
                                 scaleX = haloScale
                                 scaleY = haloScale
-                                alpha = haloAlpha
                             }
                             .border(
-                                width = 2.dp,
+                                width = 1.5.dp,
                                 color = extendedColors.missedAccent,
                                 shape = CircleShape
                             )
@@ -424,58 +414,6 @@ private fun CallConversationRowCard(
                     }
                 }
 
-                // Caller ID / Spam / Carrier indicator for unsaved phone numbers
-                if (!conversation.isSavedContact && (conversation.callerIdBadge.isNotBlank() || conversation.carrierOrRegion.isNotBlank())) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    val idLine = buildString {
-                        if (conversation.isSpamCaller) {
-                            append("Spam / Scam")
-                        } else if (conversation.callerIdBadge.isNotBlank()) {
-                            append(conversation.callerIdBadge)
-                        }
-                        if (conversation.carrierOrRegion.isNotBlank()) {
-                            if (isNotEmpty()) append(" • ")
-                            append(conversation.carrierOrRegion)
-                        }
-                    }
-                    val badgeBg = when {
-                        conversation.isSpamCaller -> extendedColors.emergencyContainer
-                        conversation.callerIdBadge.isNotBlank() -> colorScheme.primaryContainer
-                        else -> colorScheme.surfaceVariant
-                    }
-                    val badgeFg = when {
-                        conversation.isSpamCaller -> extendedColors.emergency
-                        conversation.callerIdBadge.isNotBlank() -> colorScheme.onPrimaryContainer
-                        else -> colorScheme.onSurfaceVariant
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(7.dp),
-                        color = badgeBg
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            if (conversation.isSpamCaller || conversation.callerIdBadge.isNotBlank()) {
-                                Icon(
-                                    imageVector = if (conversation.isSpamCaller) Icons.Filled.ReportProblem else Icons.Filled.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = badgeFg,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                            }
-                            Text(
-                                text = idLine,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = badgeFg,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // Direction Trail + Time/Duration + SIM Badge + WA indicator
@@ -487,7 +425,7 @@ private fun CallConversationRowCard(
                         conversation.recentDirections.forEachIndexed { idx, dir ->
                             val (icon, tint) = when (dir) {
                                 CallDirection.INCOMING -> Icons.AutoMirrored.Filled.CallReceived to extendedColors.incomingAccent
-                                CallDirection.OUTGOING -> Icons.AutoMirrored.Filled.CallMade to colorScheme.primary
+                                CallDirection.OUTGOING -> Icons.AutoMirrored.Filled.CallMade to outgoingAccent
                                 CallDirection.MISSED -> Icons.AutoMirrored.Filled.CallMissed to extendedColors.missedAccent
                                 CallDirection.BLOCKED -> Icons.Filled.Shield to extendedColors.missedAccent
                             }
@@ -540,7 +478,7 @@ private fun CallConversationRowCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(colorScheme.surfaceVariant),
+                        .background(extendedColors.messageContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -563,14 +501,24 @@ private fun CallConversationRowCard(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Clean Icon-Only Call Action with Mini SIM Number (1 or 2) — elastic spring tap
+            // Solid Circular Call Action with Mini SIM Number (1 or 2)
             val resolvedSimSlot = latest.simSlot ?: 0
             val simNum = if (resolvedSimSlot == 1) 2 else 1
-            val callIconColor = if (resolvedSimSlot == 1) colorScheme.primary else extendedColors.incomingAccent
+            val callBtnBg = if (resolvedSimSlot == 1) {
+                colorScheme.surfaceVariant
+            } else {
+                extendedColors.incomingContainer
+            }
+            val callIconColor = if (resolvedSimSlot == 1) {
+                if (extendedColors.isDark) Color(0xFFE4E6EB) else colorScheme.primary
+            } else {
+                if (extendedColors.isDark) Color(0xFF66E09F) else extendedColors.incomingAccent
+            }
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
+                    .background(callBtnBg)
                     .nextGenPressScale(pressedScale = 0.84f, onClick = onCallBack)
                     .testTag("recent_call_btn_${conversation.normalizedPhone}"),
                 contentAlignment = Alignment.Center

@@ -13,8 +13,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
@@ -62,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,7 +113,6 @@ import com.example.ui.screens.BackupRestoreSheetContent
 import com.example.ui.screens.CallAnalyticsDashboardScreen
 import com.example.ui.screens.CallerDetailTarget
 import com.example.ui.screens.CallerHistoryDetailSheetContent
-import com.example.ui.screens.CallerIdLookupScreenContent
 import com.example.ui.screens.ContactEditorDialog
 import com.example.ui.screens.ContactsScreen
 import com.example.ui.screens.FavoritesSheetContent
@@ -123,7 +121,6 @@ import com.example.ui.screens.RecentScreen
 import com.example.ui.screens.SettingsAndVaultSheetContent
 import com.example.ui.theme.LocalMengiColors
 import com.example.ui.theme.MengiCallTheme
-import com.example.ui.theme.resolveEffectiveDarkTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -169,14 +166,9 @@ fun MengiCallApp(
     val callAnalytics by viewModel.callAnalytics.collectAsStateWithLifecycle()
     val activeDestination by viewModel.activeDestination.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val pendingInstallConfirm by GitHubAppUpdater.pendingConfirmIntent.collectAsStateWithLifecycle()
     val canInstallUpdates by viewModel.canInstallUpdates.collectAsStateWithLifecycle()
     val authoritySnapshot by viewModel.authoritySnapshot.collectAsStateWithLifecycle()
-    val callerIdDirectory by viewModel.callerIdDirectory.collectAsStateWithLifecycle()
-    val callerIdLookupQuery by viewModel.callerIdLookupQuery.collectAsStateWithLifecycle()
-    val callerIdLookupResult by viewModel.callerIdLookupResult.collectAsStateWithLifecycle()
-    val isCallerIdSearching by viewModel.isCallerIdSearching.collectAsStateWithLifecycle()
-    val dialCallerIdMatch by viewModel.dialCallerIdMatch.collectAsStateWithLifecycle()
-    val isDialCallerIdSearching by viewModel.isDialCallerIdSearching.collectAsStateWithLifecycle()
     val effectiveGithubRepo = remember(prefs.githubRepo) {
         GitHubAppUpdater.resolveEffectiveRepo(prefs.githubRepo)
     }
@@ -307,6 +299,27 @@ fun MengiCallApp(
         }
     }
 
+    // Track foreground UI state and launch Android PackageInstaller confirmation from the active Activity
+    // (avoids Android 10-16 Background Activity Launch blocks from BroadcastReceiver)
+    DisposableEffect(Unit) {
+        GitHubAppUpdater.isForegroundUiActive = true
+        onDispose {
+            GitHubAppUpdater.isForegroundUiActive = false
+        }
+    }
+
+    LaunchedEffect(pendingInstallConfirm?.id) {
+        val pending = pendingInstallConfirm ?: return@LaunchedEffect
+        GitHubAppUpdater.consumePendingConfirmIntent(pending.id)
+        val launched = runCatching {
+            context.startActivity(pending.intent)
+            true
+        }.getOrDefault(false)
+        if (!launched && !pending.apkPath.isNullOrBlank()) {
+            GitHubAppUpdater.launchSystemPackageInstaller(context, java.io.File(pending.apkPath))
+        }
+    }
+
     // Silently reconnect previously authorized Google account for returning users (never interrupts calls)
     LaunchedEffect(Unit) {
         if (activeCall == null) {
@@ -370,44 +383,18 @@ fun MengiCallApp(
         }
     }
 
-    val effectiveDarkTheme = resolveEffectiveDarkTheme(prefs.themeMode)
-
     MengiCallTheme(
-        darkTheme = effectiveDarkTheme,
-        dynamicSystemColors = prefs.useDynamicSystemColors
+        darkTheme = prefs.isDarkMode
     ) {
-        val solidModalScrim = if (effectiveDarkTheme) Color(0xFF07080B) else Color(0xFFE3E5EB)
+        val solidModalScrim = LocalMengiColors.current.modalScrim
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            val isSubScreenOpen = activeDestination != AppDestination.MAIN
-            val mainDepthScale by animateFloatAsState(
-                targetValue = if (isSubScreenOpen) 0.935f else 1f,
-                animationSpec = MengiMotion.heroSpring(),
-                label = "main_spatial_depth_scale"
-            )
-            val mainDepthShiftX by animateFloatAsState(
-                targetValue = if (isSubScreenOpen) -44f else 0f,
-                animationSpec = MengiMotion.heroSpring(),
-                label = "main_spatial_depth_shift"
-            )
-            val mainDepthAlpha by animateFloatAsState(
-                targetValue = if (isSubScreenOpen) 0.62f else 1f,
-                animationSpec = tween(220),
-                label = "main_spatial_depth_alpha"
-            )
-
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = mainDepthScale
-                        scaleY = mainDepthScale
-                        translationX = mainDepthShiftX
-                        alpha = mainDepthAlpha
-                    }
                     .nextGenAuroraBackdrop(intensity = 1f),
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -470,9 +457,6 @@ fun MengiCallApp(
                                 dialInput = dialInput,
                                 matches = dialMatches,
                                 callLogMatches = dialCallLogMatches,
-                                dialCallerIdMatch = dialCallerIdMatch,
-                                isDialCallerIdSearching = isDialCallerIdSearching,
-                                onLookupDialCallerId = viewModel::lookupDialInputCallerId,
                                 onDigitClick = viewModel::appendDialDigit,
                                 onBackspace = viewModel::backspaceDialDigit,
                                 onClearAll = viewModel::clearDialInput,
@@ -587,13 +571,12 @@ fun MengiCallApp(
                 hasPendingUpdate = hasPendingUpdate,
                 onDismiss = { showOptionsPopup = false },
                 onOpenFavorites = { viewModel.navigateTo(AppDestination.FAVORITES) },
-                onOpenCallerId = { viewModel.navigateTo(AppDestination.CALLER_ID) },
                 onOpenAnalytics = { viewModel.navigateTo(AppDestination.ANALYTICS) },
                 onOpenBackupHub = { viewModel.navigateTo(AppDestination.BACKUP) },
                 onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
                 onOpenSettings = { viewModel.navigateTo(AppDestination.SETTINGS) },
                 onSelectSimMode = viewModel::setSimSelectionMode,
-                onSelectThemeMode = viewModel::setThemeMode,
+                onSetDarkMode = viewModel::setDarkMode,
                 onToggleVibration = viewModel::setVibrationEnabled
             )
 
@@ -603,13 +586,13 @@ fun MengiCallApp(
             ) { (it * 0.34f).toInt() } + scaleIn(
                 initialScale = 0.93f,
                 animationSpec = MengiMotion.heroSpring()
-            ) + fadeIn(animationSpec = tween(220))
+            )
             val subScreenExit = slideOutHorizontally(
                 animationSpec = tween(210)
             ) { (it * 0.28f).toInt() } + scaleOut(
                 targetScale = 0.95f,
                 animationSpec = tween(210)
-            ) + fadeOut(animationSpec = tween(170))
+            )
 
             AnimatedVisibility(
                 visible = activeDestination == AppDestination.SETTINGS,
@@ -624,13 +607,11 @@ fun MengiCallApp(
                         preferences = prefs,
                         blockedNumbers = blockedNumbers,
                         nowMillis = nowMillis,
-                        onSelectThemeMode = viewModel::setThemeMode,
-                        onToggleDynamicSystemColors = viewModel::setUseDynamicSystemColors,
+                        onSetDarkMode = viewModel::setDarkMode,
                         onToggleAutoBlockUnknown = viewModel::setAutoBlockUnknown,
                         onToggleAutoBlockFiveCalls = viewModel::setAutoBlockFiveCallsEnabled,
                         onToggleScreenShield = viewModel::setScreenShieldEnabled,
                         onToggleHideSavedCallerNumber = viewModel::setHideSavedCallerNumberInCalls,
-                        onToggleAutoCallerIdLookup = viewModel::setAutoCallerIdLookupEnabled,
                         onBlockManualNumber = { num -> viewModel.blockNumber(num) },
                         onUnblockNumber = viewModel::unblockNumber
                     )
@@ -737,62 +718,13 @@ fun MengiCallApp(
                 }
             }
 
-            AnimatedVisibility(
-                visible = activeDestination == AppDestination.CALLER_ID,
-                enter = subScreenEnter,
-                exit = subScreenExit
-            ) {
-                OneUiSubScreenScaffold(
-                    title = stringResource(R.string.caller_id_title),
-                    onBack = viewModel::navigateBackToMain
-                ) {
-                    CallerIdLookupScreenContent(
-                        query = callerIdLookupQuery,
-                        lookupResult = callerIdLookupResult,
-                        isSearching = isCallerIdSearching,
-                        isAuthBusy = isBackupBusy,
-                        authStatusMessage = lastBackupMessage,
-                        needsAddGoogleAccount = needsAddGoogleAccount,
-                        autoCallerIdEnabled = prefs.autoCallerIdLookupEnabled,
-                        cloudUser = cloudUser,
-                        knownCallers = callerIdDirectory,
-                        onQueryChange = viewModel::updateCallerIdLookupQuery,
-                        onSearchNumber = { num -> viewModel.lookupPhoneNumberCallerId(num) },
-                        onToggleAutoCallerId = viewModel::setAutoCallerIdLookupEnabled,
-                        onSignInGoogle = { viewModel.signInWithGoogleForBackup(context) },
-                        onSwitchGoogleAccount = { viewModel.switchGoogleAccountForBackup(context) },
-                        onAddGoogleAccountOnDevice = { viewModel.openAddGoogleAccountOnDevice(context) },
-                        onIdentifyCaller = { phone, name, cat, spam ->
-                            viewModel.identifyUnknownCaller(phone, name, cat, spam)
-                        },
-                        onCallNumber = { phone, name ->
-                            viewModel.navigateBackToMain()
-                            viewModel.initiateCall(phone, name)
-                        },
-                        onMessageNumber = { phone ->
-                            viewModel.openSystemSmsDirectly(
-                                phoneNumber = phone,
-                                launchContext = context
-                            )
-                        },
-                        onSaveAsContact = { phone ->
-                            editingContact = null
-                            editorPrefilledPhone = phone
-                            editorDefaultEmergency = false
-                            editorDefaultFavorite = false
-                            showContactEditor = true
-                        }
-                    )
-                }
-            }
-
             // Full-Screen Call History Analytics Dashboard
             AnimatedVisibility(
                 visible = activeDestination == AppDestination.ANALYTICS,
                 enter = slideInVertically(
                     animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                ) { it / 5 } + scaleIn(initialScale = 0.96f) + fadeIn(tween(200)),
-                exit = slideOutVertically(animationSpec = tween(190)) { it / 5 } + scaleOut(targetScale = 0.97f) + fadeOut(tween(160))
+                ) { it / 5 } + scaleIn(initialScale = 0.96f),
+                exit = slideOutVertically(animationSpec = tween(190)) { it / 5 } + scaleOut(targetScale = 0.97f)
             ) {
                 BackHandler { viewModel.navigateBackToMain() }
                 CallAnalyticsDashboardScreen(
@@ -815,8 +747,8 @@ fun MengiCallApp(
 
             // Zero opening splash animation — MengiCall opens directly into the Phone workspace.
 
-            // Enrich activeCall with live matched contact names + Multi-Layer Caller ID directory
-            val resolvedActiveCall = remember(activeCall, allContacts, callerIdDirectory) {
+            // Enrich activeCall with live matched contact names
+            val resolvedActiveCall = remember(activeCall, allContacts) {
                 activeCall?.let { rawSession ->
                     val contactMap = buildMap {
                         allContacts.forEach { c ->
@@ -832,13 +764,9 @@ fun MengiCallApp(
                     val savedPrimaryName = if (!rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
                         contactMap[primaryNorm]
                     } else null
-                    val callerIdMeta = if (savedPrimaryName == null && !rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
-                        callerIdDirectory[primaryNorm]
-                    } else null
                     val isSaved = savedPrimaryName != null || rawSession.isSavedContact
                     val matchedPrimaryName = if (!rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
                         savedPrimaryName
-                            ?: callerIdMeta?.takeIf { it.hasIdentifiedName }?.displayName
                             ?: rawSession.callerName.takeIf {
                                 it.isNotBlank() && CryptoManager.normalizePhone(it) != primaryNorm
                             }
@@ -846,22 +774,10 @@ fun MengiCallApp(
                     } else {
                         rawSession.callerName
                     }
-                    val resolvedBadge = when {
-                        isSaved -> ""
-                        callerIdMeta?.isSpam == true || rawSession.isSpamCaller -> "Spam / Scam"
-                        callerIdMeta?.hasIdentifiedName == true -> callerIdMeta.source.badgeLabel
-                        else -> rawSession.callerIdBadge
-                    }
-                    val resolvedCarrier = when {
-                        isSaved -> ""
-                        !callerIdMeta?.carrierOrRegion.isNullOrBlank() -> callerIdMeta!!.carrierOrRegion
-                        else -> rawSession.callerCarrierRegion
-                    }
                     val enrichedParticipants = rawSession.participants.map { p ->
                         val pNorm = CryptoManager.normalizePhone(p.phoneNumber)
                         val pName = if (pNorm.isNotBlank()) {
                             contactMap[pNorm]
-                                ?: callerIdDirectory[pNorm]?.takeIf { it.hasIdentifiedName }?.displayName
                                 ?: p.displayName.takeIf {
                                     it.isNotBlank() && CryptoManager.normalizePhone(it) != pNorm
                                 }
@@ -874,10 +790,7 @@ fun MengiCallApp(
                     rawSession.copy(
                         callerName = matchedPrimaryName,
                         participants = enrichedParticipants,
-                        isSavedContact = isSaved,
-                        callerIdBadge = resolvedBadge,
-                        callerCarrierRegion = resolvedCarrier,
-                        isSpamCaller = !isSaved && (callerIdMeta?.isSpam == true || rawSession.isSpamCaller)
+                        isSavedContact = isSaved
                     )
                 }
             }
@@ -887,8 +800,8 @@ fun MengiCallApp(
                 visible = resolvedActiveCall != null && resolvedActiveCall.displayMode == CallDisplayMode.POPUP,
                 enter = slideInVertically(
                     animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                ) { -it } + fadeIn(tween(180)),
-                exit = slideOutVertically(animationSpec = tween(160)) { -it } + fadeOut(tween(140)),
+                ) { -it },
+                exit = slideOutVertically(animationSpec = tween(160)) { -it },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .zIndex(58f)
@@ -918,8 +831,8 @@ fun MengiCallApp(
             // Full-Screen Premium In-Call Overlay (lockscreen incoming, outgoing, or expanded from pop-up)
             AnimatedVisibility(
                 visible = resolvedActiveCall != null && resolvedActiveCall.displayMode == CallDisplayMode.FULLSCREEN,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = scaleIn(initialScale = 0.98f, animationSpec = tween(160)),
+                exit = scaleOut(targetScale = 0.98f, animationSpec = tween(140)),
                 modifier = Modifier.zIndex(60f)
             ) {
                 resolvedActiveCall?.let { session ->
@@ -1004,7 +917,6 @@ fun MengiCallApp(
             val convWhatsAppPresence = allTargetNormalized.firstNotNullOfOrNull {
                 whatsAppPresenceMap[it]
             } ?: WhatsAppPresence()
-            val convCallerIdMatch = if (matchedContact == null) callerIdDirectory[targetNormalized] else null
 
             CallConversationPopupDialog(
                 target = convTarget,
@@ -1013,12 +925,6 @@ fun MengiCallApp(
                 blockedEntry = blockedEntry,
                 simLines = simLines,
                 whatsAppPresence = convWhatsAppPresence,
-                callerIdMatch = convCallerIdMatch,
-                isLookingUpCallerId = isCallerIdSearching,
-                onLookupCallerId = { phone -> viewModel.lookupPhoneNumberCallerId(phone) },
-                onIdentifyCaller = { phone, name, category, markAsSpam ->
-                    viewModel.identifyUnknownCaller(phone, name, category, markAsSpam)
-                },
                 onCallNumber = { phone, name, slot ->
                     viewModel.initiateCall(phone, name, explicitSimSlot = slot)
                 },
@@ -1198,11 +1104,11 @@ private fun MengiPremiumTopHeader(
                     ) { it / 2 } + scaleIn(
                         initialScale = 0.92f,
                         animationSpec = MengiMotion.spatialSpring()
-                    ) + fadeIn(tween(210))) togetherWith
+                    )) togetherWith
                         (slideOutVertically(tween(150)) { -it / 2 } + scaleOut(
                             targetScale = 0.94f,
                             animationSpec = tween(150)
-                        ) + fadeOut(tween(130)))
+                        ))
                 },
                 label = "header_page_title"
             ) { animatedTitle ->
@@ -1225,11 +1131,8 @@ private fun MengiPremiumTopHeader(
                     .testTag("header_right_options_btn"),
                 shape = OneUiSquircleShape,
                 color = optionsBgColor,
-                shadowElevation = 0.dp,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (isOptionsOpen) colorScheme.primary else extendedColors.cardBorder
-                )
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
             ) {
                 Box(
                     modifier = Modifier.size(48.dp),
@@ -1255,13 +1158,13 @@ private fun MengiPremiumTopHeader(
             ) + scaleIn(
                 initialScale = 0.94f,
                 animationSpec = MengiMotion.spatialSpring()
-            ) + fadeIn(tween(200)),
+            ),
             exit = shrinkVertically(
                 animationSpec = tween(170)
             ) + scaleOut(
                 targetScale = 0.96f,
                 animationSpec = tween(150)
-            ) + fadeOut(tween(140))
+            )
         ) {
             Column {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1269,8 +1172,8 @@ private fun MengiPremiumTopHeader(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
                     color = colorScheme.surface,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(1.dp, extendedColors.cardBorder)
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
@@ -1307,8 +1210,8 @@ private fun MengiPremiumTopHeader(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = colorScheme.surface,
                             unfocusedContainerColor = colorScheme.surface,
-                            focusedBorderColor = colorScheme.primary,
-                            unfocusedBorderColor = Color.Transparent
+                            focusedBorderColor = colorScheme.surface,
+                            unfocusedBorderColor = colorScheme.surface
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1360,8 +1263,8 @@ private fun LiveAutoUpdateStatusStrip(
 
     AnimatedVisibility(
         visible = label != null,
-        enter = expandVertically(MengiMotion.spatialSpring()) + fadeIn(tween(220)),
-        exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+        enter = expandVertically(MengiMotion.spatialSpring()),
+        exit = shrinkVertically(tween(180))
     ) {
         if (label != null) {
             Surface(
@@ -1379,9 +1282,14 @@ private fun LiveAutoUpdateStatusStrip(
                     .testTag("live_auto_update_strip"),
                 shape = RoundedCornerShape(20.dp),
                 color = colorScheme.surface,
-                shadowElevation = if (extendedColors.isDark) 4.dp else 2.dp,
-                border = BorderStroke(1.dp, accent.copy(alpha = if (extendedColors.isDark) 0.40f else 0.28f))
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp
             ) {
+                val badgeContainer = if (updateState is AppUpdateState.PermissionRequired) {
+                    colorScheme.tertiaryContainer
+                } else {
+                    colorScheme.primaryContainer
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1397,7 +1305,7 @@ private fun LiveAutoUpdateStatusStrip(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(11.dp))
-                                .background(accent.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f)),
+                                .background(badgeContainer),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -1417,7 +1325,7 @@ private fun LiveAutoUpdateStatusStrip(
                         if (badgeText.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = accent.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f)
+                                color = badgeContainer
                             ) {
                                 Text(
                                     text = badgeText,
@@ -1436,7 +1344,7 @@ private fun LiveAutoUpdateStatusStrip(
                                 .height(5.dp)
                                 .clip(RoundedCornerShape(99.dp)),
                             color = accent,
-                            trackColor = accent.copy(alpha = 0.16f)
+                            trackColor = colorScheme.surfaceVariant
                         )
                     } else if (updateState is AppUpdateState.Verifying || updateState is AppUpdateState.Installing) {
                         LinearProgressIndicator(
@@ -1445,7 +1353,7 @@ private fun LiveAutoUpdateStatusStrip(
                                 .height(5.dp)
                                 .clip(RoundedCornerShape(99.dp)),
                             color = accent,
-                            trackColor = accent.copy(alpha = 0.16f)
+                            trackColor = colorScheme.surfaceVariant
                         )
                     }
                 }

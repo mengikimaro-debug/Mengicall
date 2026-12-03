@@ -7,8 +7,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
@@ -40,7 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -48,7 +45,6 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Star
@@ -82,7 +78,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
-import com.example.data.AppThemeMode
 import com.example.data.CloudUser
 import com.example.data.MengiPreferences
 import com.example.data.SimSelectionMode
@@ -103,13 +98,12 @@ fun MengiRightOptionsPopup(
     hasPendingUpdate: Boolean = false,
     onDismiss: () -> Unit,
     onOpenFavorites: () -> Unit,
-    onOpenCallerId: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenBackupHub: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectSimMode: (SimSelectionMode) -> Unit,
-    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSetDarkMode: (Boolean) -> Unit,
     onToggleVibration: (Boolean) -> Unit
 ) {
     val extendedColors = LocalMengiColors.current
@@ -123,23 +117,15 @@ fun MengiRightOptionsPopup(
         onDismiss()
     }
 
-    val scrimColor = if (extendedColors.isDark) {
-        Color.Black.copy(alpha = 0.46f)
-    } else {
-        Color(0xFF0E131B).copy(alpha = 0.22f)
-    }
+    val scrimColor = extendedColors.modalScrim
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(40f)
     ) {
-        // Subtle dismiss scrim
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(animationSpec = tween(160)),
-            exit = fadeOut(animationSpec = tween(140))
-        ) {
+        // Solid opaque dismiss scrim (zero fade)
+        if (visible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -149,6 +135,7 @@ fun MengiRightOptionsPopup(
                         indication = null,
                         onClick = {
                             expandSimPicker = false
+                            expandThemePicker = false
                             onDismiss()
                         }
                     )
@@ -156,19 +143,19 @@ fun MengiRightOptionsPopup(
             )
         }
 
-        // Right-side floating Pop View Card with expressive hero spring corner bloom
+        // Right-side floating Pop View Card with crisp spring reveal (zero fade)
         AnimatedVisibility(
             visible = visible,
             enter = scaleIn(
-                initialScale = 0.78f,
+                initialScale = 0.88f,
                 transformOrigin = TransformOrigin(0.95f, 0.02f),
                 animationSpec = MengiMotion.heroSpring()
-            ) + fadeIn(animationSpec = tween(180)),
+            ),
             exit = scaleOut(
-                targetScale = 0.84f,
+                targetScale = 0.90f,
                 transformOrigin = TransformOrigin(0.95f, 0.02f),
-                animationSpec = tween(150)
-            ) + fadeOut(animationSpec = tween(130)),
+                animationSpec = tween(140)
+            ),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
@@ -184,16 +171,8 @@ fun MengiRightOptionsPopup(
                 SimSelectionMode.SIM_2 -> "Line 2"
             }
 
-            val activeThemeLabel = when (preferences.themeMode) {
-                AppThemeMode.SYSTEM -> "System"
-                AppThemeMode.LIGHT -> "Light"
-                AppThemeMode.DARK -> "Dark"
-            }
-            val activeThemeIcon = when (preferences.themeMode) {
-                AppThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
-                AppThemeMode.LIGHT -> Icons.Filled.LightMode
-                AppThemeMode.DARK -> Icons.Filled.DarkMode
-            }
+            val activeThemeLabel = if (preferences.isDarkMode) "Dark" else "Light"
+            val activeThemeIcon = if (preferences.isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode
 
             Surface(
                 modifier = Modifier
@@ -205,10 +184,9 @@ fun MengiRightOptionsPopup(
                     )
                     .testTag("right_options_pop_view"),
                 shape = RoundedCornerShape(28.dp),
-                color = colorScheme.surface,
+                color = extendedColors.dialDisplaySurface,
                 tonalElevation = 0.dp,
-                shadowElevation = 4.dp,
-                border = BorderStroke(1.dp, extendedColors.cardBorder)
+                shadowElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -255,7 +233,8 @@ fun MengiRightOptionsPopup(
                         Surface(
                             shape = CircleShape,
                             color = colorScheme.surfaceVariant,
-                            border = BorderStroke(0.75.dp, extendedColors.cardBorder)
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp
                         ) {
                             IconButton(
                                 onClick = {
@@ -286,7 +265,8 @@ fun MengiRightOptionsPopup(
                             .testTag("right_options_active_tray"),
                         shape = RoundedCornerShape(20.dp),
                         color = colorScheme.surfaceVariant,
-                        border = BorderStroke(0.75.dp, extendedColors.cardBorder)
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
                     ) {
                         Column(
                             modifier = Modifier
@@ -323,7 +303,7 @@ fun MengiRightOptionsPopup(
                                     PopViewActiveMiniChip(
                                         icon = Icons.Filled.Backup,
                                         label = "Backup",
-                                        accentColor = colorScheme.primary,
+                                        accentColor = colorScheme.onSurface,
                                         testTag = "opt_backup",
                                         onClick = {
                                             expandSimPicker = false
@@ -347,8 +327,8 @@ fun MengiRightOptionsPopup(
 
                             AnimatedVisibility(
                                 visible = expandSimPicker,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
+                                enter = expandVertically(),
+                                exit = shrinkVertically()
                             ) {
                                 PopViewSimSelectorRow(
                                     currentMode = preferences.simSelectionMode,
@@ -361,13 +341,13 @@ fun MengiRightOptionsPopup(
 
                             AnimatedVisibility(
                                 visible = expandThemePicker,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
+                                enter = expandVertically(),
+                                exit = shrinkVertically()
                             ) {
                                 PopViewThemeSelectorRow(
-                                    currentMode = preferences.themeMode,
-                                    onSelectMode = { mode ->
-                                        onSelectThemeMode(mode)
+                                    isDarkMode = preferences.isDarkMode,
+                                    onSetDarkMode = { isDark ->
+                                        onSetDarkMode(isDark)
                                         expandThemePicker = false
                                     }
                                 )
@@ -375,29 +355,27 @@ fun MengiRightOptionsPopup(
                         }
                     }
 
-                    // High-Contrast Crisp Option Rows with Staggered Kinetic Cascade
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        PopViewOptionRow(
-                            icon = Icons.Filled.PersonSearch,
-                            title = stringResource(R.string.caller_id_title),
-                            accentColor = colorScheme.primary,
-                            badge = if (preferences.autoCallerIdLookupEnabled) "Live" else null,
-                            testTag = "opt_caller_id",
-                            modifier = Modifier.mengiKineticCascade(index = 0, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
-                            onClick = {
-                                expandSimPicker = false
-                                onDismiss()
-                                onOpenCallerId()
-                            }
-                        )
+                    // Direct Side Dark Mode Toggle ("Dark mode Upande")
+                    PopViewToggleRow(
+                        icon = if (preferences.isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode,
+                        title = "Dark Mode",
+                        accentColor = if (extendedColors.isDark) Color.White else colorScheme.primary,
+                        iconBgColor = if (extendedColors.isDark) colorScheme.surfaceVariant else colorScheme.surface,
+                        checked = preferences.isDarkMode,
+                        onCheckedChange = onSetDarkMode,
+                        testTag = "opt_dark_mode_switch"
+                    )
 
+                    // High-Contrast Crisp Option Rows with Mixed Matte Icon Badges
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         PopViewOptionRow(
                             icon = Icons.Filled.Star,
                             title = stringResource(R.string.tab_favorites),
                             accentColor = extendedColors.favorite,
+                            iconBgColor = if (extendedColors.isDark) extendedColors.favoriteContainer else colorScheme.surface,
                             badge = if (favoritesCount > 0) favoritesCount.toString() else null,
                             testTag = "opt_favorites",
-                            modifier = Modifier.mengiKineticCascade(index = 1, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
+                            modifier = Modifier.mengiKineticCascade(index = 0, triggerKey = visible, staggerStepMs = 20L, slideDistancePx = 16f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -408,9 +386,10 @@ fun MengiRightOptionsPopup(
                         PopViewOptionRow(
                             icon = Icons.Filled.BarChart,
                             title = stringResource(R.string.analytics_title),
-                            accentColor = colorScheme.primary,
+                            accentColor = if (extendedColors.isDark) extendedColors.messageIconBlue else colorScheme.secondary,
+                            iconBgColor = if (extendedColors.isDark) extendedColors.messageContainer else colorScheme.surface,
                             testTag = "opt_analytics",
-                            modifier = Modifier.mengiKineticCascade(index = 1, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
+                            modifier = Modifier.mengiKineticCascade(index = 1, triggerKey = visible, staggerStepMs = 20L, slideDistancePx = 16f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -422,9 +401,10 @@ fun MengiRightOptionsPopup(
                             PopViewOptionRow(
                                 icon = Icons.Filled.Backup,
                                 title = stringResource(R.string.backup_hub_title),
-                                accentColor = colorScheme.primary,
+                                accentColor = if (extendedColors.isDark) Color.White else colorScheme.primary,
+                                iconBgColor = if (extendedColors.isDark) colorScheme.surfaceVariant else colorScheme.surface,
                                 testTag = "opt_backup",
-                                modifier = Modifier.mengiKineticCascade(index = 2, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
+                                modifier = Modifier.mengiKineticCascade(index = 2, triggerKey = visible, staggerStepMs = 20L, slideDistancePx = 16f),
                                 onClick = {
                                     expandSimPicker = false
                                     onDismiss()
@@ -437,21 +417,23 @@ fun MengiRightOptionsPopup(
                             PopViewToggleRow(
                                 icon = Icons.Filled.Vibration,
                                 title = stringResource(R.string.vibration_title),
-                                accentColor = colorScheme.secondary,
+                                accentColor = if (extendedColors.isDark) Color(0xFFC9B5FF) else extendedColors.violetAccent,
+                                iconBgColor = if (extendedColors.isDark) extendedColors.violetContainer else colorScheme.surface,
                                 checked = false,
                                 onCheckedChange = onToggleVibration,
                                 testTag = "opt_toggle_vibration",
-                                modifier = Modifier.mengiKineticCascade(index = 3, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f)
+                                modifier = Modifier.mengiKineticCascade(index = 3, triggerKey = visible, staggerStepMs = 20L, slideDistancePx = 16f)
                             )
                         }
 
                         PopViewOptionRow(
                             icon = Icons.Filled.SystemUpdate,
                             title = stringResource(R.string.app_updates_title),
-                            accentColor = if (hasPendingUpdate) extendedColors.incomingAccent else colorScheme.primary,
+                            accentColor = if (extendedColors.isDark) Color(0xFF6CE0A0) else extendedColors.incomingAccent,
+                            iconBgColor = if (extendedColors.isDark) extendedColors.incomingContainer else colorScheme.surface,
                             badge = if (hasPendingUpdate) "New" else null,
                             testTag = "opt_app_updates",
-                            modifier = Modifier.mengiKineticCascade(index = 4, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
+                            modifier = Modifier.mengiKineticCascade(index = 4, triggerKey = visible, staggerStepMs = 20L, slideDistancePx = 16f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -463,8 +445,9 @@ fun MengiRightOptionsPopup(
                             icon = Icons.Filled.Settings,
                             title = stringResource(R.string.settings_title),
                             accentColor = colorScheme.onSurface,
+                            iconBgColor = if (extendedColors.isDark) colorScheme.surfaceVariant else colorScheme.surface,
                             testTag = "opt_settings",
-                            modifier = Modifier.mengiKineticCascade(index = 5, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
+                            modifier = Modifier.mengiKineticCascade(index = 5, triggerKey = visible, staggerStepMs = 20L, slideDistancePx = 16f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -495,7 +478,8 @@ private fun PopViewActiveMiniChip(
             .testTag(testTag),
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surface,
-        border = BorderStroke(0.9.dp, extendedColors.cardBorder)
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
@@ -563,14 +547,14 @@ private fun PopViewSimChip(
                 )
                 SimSelectionMode.SIM_2 -> SimCallIconWithBadge(
                     simNumber = 2,
-                    iconTint = colorScheme.primary,
-                    badgeTextColor = colorScheme.primary,
+                    iconTint = colorScheme.onSurface,
+                    badgeTextColor = colorScheme.onSurface,
                     size = 17.dp
                 )
                 SimSelectionMode.ASK_EVERY_TIME -> Icon(
                     imageVector = Icons.Filled.SimCard,
                     contentDescription = label,
-                    tint = colorScheme.primary,
+                    tint = colorScheme.onSurface,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -663,7 +647,7 @@ private fun PopViewThemeChip(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = colorScheme.primary,
+                tint = colorScheme.onSurface,
                 modifier = Modifier.size(16.dp)
             )
             Text(
@@ -687,8 +671,8 @@ private fun PopViewThemeChip(
 
 @Composable
 private fun PopViewThemeSelectorRow(
-    currentMode: AppThemeMode,
-    onSelectMode: (AppThemeMode) -> Unit
+    isDarkMode: Boolean,
+    onSetDarkMode: (Boolean) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Row(
@@ -700,25 +684,17 @@ private fun PopViewThemeSelectorRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         PopViewSimSegment(
-            label = "System",
-            selected = currentMode == AppThemeMode.SYSTEM,
-            onClick = { onSelectMode(AppThemeMode.SYSTEM) },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("opt_theme_system")
-        )
-        PopViewSimSegment(
-            label = "Light",
-            selected = currentMode == AppThemeMode.LIGHT,
-            onClick = { onSelectMode(AppThemeMode.LIGHT) },
+            label = "Light Mode",
+            selected = !isDarkMode,
+            onClick = { onSetDarkMode(false) },
             modifier = Modifier
                 .weight(1f)
                 .testTag("opt_theme_light")
         )
         PopViewSimSegment(
-            label = "Dark",
-            selected = currentMode == AppThemeMode.DARK,
-            onClick = { onSelectMode(AppThemeMode.DARK) },
+            label = "Dark Mode",
+            selected = isDarkMode,
+            onClick = { onSetDarkMode(true) },
             modifier = Modifier
                 .weight(1f)
                 .testTag("opt_theme_dark")
@@ -739,7 +715,7 @@ private fun PopViewSimSegment(
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) colorScheme.primary else Color.Transparent
+        color = if (selected) colorScheme.primary else colorScheme.surface
     ) {
         Box(
             modifier = Modifier.padding(vertical = 8.dp),
@@ -764,6 +740,7 @@ private fun PopViewOptionRow(
     title: String,
     accentColor: Color,
     testTag: String,
+    iconBgColor: Color = MaterialTheme.colorScheme.surface,
     badge: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -778,8 +755,9 @@ private fun PopViewOptionRow(
             .nextGenPressScale(pressedScale = 0.965f, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(18.dp),
-        color = colorScheme.surfaceVariant,
-        border = BorderStroke(0.75.dp, extendedColors.cardBorder)
+        color = if (extendedColors.isDark) colorScheme.surface else colorScheme.surfaceVariant,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -791,7 +769,7 @@ private fun PopViewOptionRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(colorScheme.surface),
+                    .background(iconBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -848,6 +826,7 @@ private fun PopViewToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
+    iconBgColor: Color = MaterialTheme.colorScheme.surface,
     modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalMengiColors.current
@@ -857,8 +836,9 @@ private fun PopViewToggleRow(
             .fillMaxWidth()
             .heightIn(min = 52.dp),
         shape = RoundedCornerShape(18.dp),
-        color = colorScheme.surfaceVariant,
-        border = BorderStroke(0.75.dp, extendedColors.cardBorder)
+        color = if (extendedColors.isDark) colorScheme.surface else colorScheme.surfaceVariant,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -870,7 +850,7 @@ private fun PopViewToggleRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(colorScheme.surface),
+                    .background(iconBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

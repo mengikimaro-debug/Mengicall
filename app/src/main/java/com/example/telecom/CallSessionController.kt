@@ -22,10 +22,7 @@ import com.example.core.CallAudioRecorder
 import com.example.core.CallNotificationManager
 import com.example.core.CryptoManager
 import com.example.core.HapticVibrationManager
-import com.example.core.PhoneNumberIntel
 import com.example.data.CallDirection
-import com.example.data.CallerIdDirectoryRepository
-import com.example.data.CallerIdMatch
 import com.example.data.DeviceTelecomSync
 import com.example.data.MengiDatabase
 import com.example.data.MengiRepository
@@ -85,10 +82,7 @@ data class ActiveCallSession(
     val isConferenceActive: Boolean = false,
     val canMergeCalls: Boolean = false,
     val canSwapCalls: Boolean = false,
-    val isSavedContact: Boolean = false,
-    val callerIdBadge: String = "",
-    val callerCarrierRegion: String = "",
-    val isSpamCaller: Boolean = false
+    val isSavedContact: Boolean = false
 )
 
 /**
@@ -117,18 +111,10 @@ object CallSessionController {
     private val telecomCalls = CopyOnWriteArrayList<Call>()
     private val resolvedNamesByPhone = ConcurrentHashMap<String, String>()
     private val savedContactFlagByPhone = ConcurrentHashMap<String, Boolean>()
-    private val callerIdMatchesByPhone = ConcurrentHashMap<String, CallerIdMatch>()
     private val callDirectionsById = ConcurrentHashMap<String, CallDirection>()
     private val callSimSlotsById = ConcurrentHashMap<String, Int>()
     private val callWasConnectedById = ConcurrentHashMap<String, Boolean>()
     private val callWasRejectedLocallyById = ConcurrentHashMap<String, Boolean>()
-
-    @Volatile
-    private var autoCallerIdLookupEnabled: Boolean = true
-
-    fun setAutoCallerIdLookupEnabled(enabled: Boolean) {
-        autoCallerIdLookupEnabled = enabled
-    }
 
     fun hasRingingCall(): Boolean {
         val hasTelecomRinging = telecomCalls.any {
@@ -158,18 +144,6 @@ object CallSessionController {
         }
     }
 
-    fun cacheCallerIdMatch(match: CallerIdMatch) {
-        val norm = match.normalizedPhone
-        if (norm.isBlank()) return
-        callerIdMatchesByPhone[norm] = match
-        if (match.phoneNumber.isNotBlank()) {
-            callerIdMatchesByPhone[match.phoneNumber.trim()] = match
-        }
-        if (match.hasIdentifiedName && savedContactFlagByPhone[norm] != true) {
-            cacheKnownCallerName(match.phoneNumber.ifBlank { norm }, match.displayName, isSavedContact = false)
-        }
-    }
-
     fun getCachedCallerName(phoneNumber: String): String? {
         val raw = phoneNumber.trim()
         if (raw.isBlank()) return null
@@ -177,7 +151,6 @@ object CallSessionController {
         val norm = CryptoManager.normalizePhone(raw)
         if (norm.isNotBlank()) {
             resolvedNamesByPhone[norm]?.takeIf { it.isNotBlank() && CryptoManager.normalizePhone(it) != norm }?.let { return it }
-            callerIdMatchesByPhone[norm]?.takeIf { it.hasIdentifiedName }?.let { return it.displayName }
         }
         return null
     }
@@ -188,14 +161,6 @@ object CallSessionController {
         if (savedContactFlagByPhone[raw] == true) return true
         val norm = CryptoManager.normalizePhone(raw)
         return norm.isNotBlank() && savedContactFlagByPhone[norm] == true
-    }
-
-    private fun getCachedCallerIdMeta(phoneNumber: String): CallerIdMatch? {
-        val raw = phoneNumber.trim()
-        val norm = CryptoManager.normalizePhone(raw)
-        return callerIdMatchesByPhone[norm]
-            ?: callerIdMatchesByPhone[raw]
-            ?: CallerIdDirectoryRepository.knownCallers.value[norm]
     }
 
     @Volatile
@@ -225,11 +190,9 @@ object CallSessionController {
     fun syncPrivacyPreferenceFromStorage(context: Context) {
         val appContext = context.applicationContext
         scope.launch(Dispatchers.IO) {
-            CallerIdDirectoryRepository.ensureLoaded(appContext)
             val prefs = runCatching { UserPreferencesRepository(appContext).getSnapshot() }.getOrNull()
             if (prefs != null) {
                 CallNotificationManager.setHideSavedCallerNumber(prefs.hideSavedCallerNumberInCalls)
-                autoCallerIdLookupEnabled = prefs.autoCallerIdLookupEnabled
             }
         }
     }
@@ -356,14 +319,9 @@ object CallSessionController {
             phoneNumber = session.phoneNumber,
             isSavedContact = session.isSavedContact
         )
-        val badgePrefix = when {
-            session.isSpamCaller -> "Spam / Scam"
-            !session.isSavedContact && session.callerIdBadge.isNotBlank() -> session.callerIdBadge
-            else -> ""
-        }
         val statusText = when (session.phase) {
             CallPhase.INCOMING -> buildString {
-                append(if (badgePrefix.isNotBlank()) badgePrefix else "Incoming call")
+                append("Incoming call")
                 append(" • ")
                 append(session.simSlotLabel)
                 if (!hideNumber && session.phoneNumber.isNotBlank() && session.callerName != session.phoneNumber) {
@@ -396,8 +354,7 @@ object CallSessionController {
                     phoneNumber = session.phoneNumber,
                     simSlotLabel = session.simSlotLabel,
                     useFullScreenIntent = useFullScreenIntent,
-                    isSavedContact = session.isSavedContact,
-                    callerBadge = badgePrefix
+                    isSavedContact = session.isSavedContact
                 )
             } else {
                 CallNotificationManager.showActiveCallPopupNotification(
@@ -433,8 +390,7 @@ object CallSessionController {
                     phoneNumber = session.phoneNumber,
                     simSlotLabel = session.simSlotLabel,
                     useFullScreenIntent = useFullScreenIntent,
-                    isSavedContact = session.isSavedContact,
-                    callerBadge = badgePrefix
+                    isSavedContact = session.isSavedContact
                 )
             }
             else -> {
@@ -470,8 +426,7 @@ object CallSessionController {
                     phoneNumber = session.phoneNumber,
                     simSlotLabel = session.simSlotLabel,
                     useFullScreenIntent = useFullScreenIntent,
-                    isSavedContact = session.isSavedContact,
-                    callerBadge = badgePrefix
+                    isSavedContact = session.isSavedContact
                 )
             } else {
                 CallNotificationManager.showActiveCallPopupNotification(
@@ -534,45 +489,24 @@ object CallSessionController {
 
     private data class ResolvedCallerIdentity(
         val displayName: String,
-        val isSavedContact: Boolean,
-        val callerIdBadge: String = "",
-        val carrierOrRegion: String = "",
-        val isSpamCaller: Boolean = false
+        val isSavedContact: Boolean
     )
 
     private fun resolveInstantIdentity(call: Call?, rawNumber: String): ResolvedCallerIdentity {
         val cleaned = rawNumber.trim()
-        val intelSummary = PhoneNumberIntel.resolve(cleaned)?.formattedSummary.orEmpty()
         val saved = isCachedSavedContact(cleaned)
         if (saved) {
             val name = getCachedCallerName(cleaned) ?: cleaned
             return ResolvedCallerIdentity(
                 displayName = name,
-                isSavedContact = true,
-                callerIdBadge = "",
-                carrierOrRegion = intelSummary,
-                isSpamCaller = false
-            )
-        }
-        val cachedMatch = getCachedCallerIdMeta(cleaned)
-        if (cachedMatch != null && cachedMatch.hasIdentifiedName) {
-            return ResolvedCallerIdentity(
-                displayName = cachedMatch.displayName,
-                isSavedContact = false,
-                callerIdBadge = if (cachedMatch.isSpam) "Spam / Scam" else cachedMatch.source.badgeLabel,
-                carrierOrRegion = cachedMatch.carrierOrRegion.ifBlank { intelSummary },
-                isSpamCaller = cachedMatch.isSpam
+                isSavedContact = true
             )
         }
         val bestName = if (call != null) resolveBestDisplayName(call, cleaned) else (getCachedCallerName(cleaned) ?: cleaned)
-        val hasCnap = call != null && !extractTelecomCnapName(call, cleaned).isNullOrBlank()
         val isContactFromTelecom = isCachedSavedContact(cleaned)
         return ResolvedCallerIdentity(
             displayName = bestName,
-            isSavedContact = isContactFromTelecom,
-            callerIdBadge = if (!isContactFromTelecom && hasCnap && bestName != cleaned) "Network Caller ID" else "",
-            carrierOrRegion = intelSummary,
-            isSpamCaller = false
+            isSavedContact = isContactFromTelecom
         )
     }
 
@@ -582,7 +516,7 @@ object CallSessionController {
             return call?.let { extractTelecomDisplayName(it, cleaned) } ?: cleaned
         }
 
-        // 1. Check saved Vault & Device Contacts first (marks isSavedContact = true)
+        // Check saved Vault & Device Contacts (marks isSavedContact = true)
         val savedName = kotlinx.coroutines.withContext(Dispatchers.IO) {
             val repo = MengiRepository(MengiDatabase.getInstance(appContext))
             repo.findContactNameByPhone(cleaned)
@@ -591,21 +525,6 @@ object CallSessionController {
         if (!savedName.isNullOrBlank() && savedName != cleaned) {
             cacheKnownCallerName(cleaned, savedName, isSavedContact = true)
             return savedName
-        }
-
-        // 2. Unsaved number -> Run Real Multi-Layer Caller ID (Local Cache + PhoneLookup + Carrier CNAP + MengiCall Cloud Directory + Carrier Intel)
-        val cnapHint = extractTelecomCnapName(call, cleaned)
-        val match = CallerIdDirectoryRepository.lookupCaller(
-            context = appContext,
-            phoneNumber = cleaned,
-            carrierCnapHint = cnapHint,
-            allowCloudLookup = autoCallerIdLookupEnabled
-        )
-        if (match != null) {
-            cacheCallerIdMatch(match)
-            if (match.hasIdentifiedName) {
-                return match.displayName
-            }
         }
 
         val telecomFallback = call?.let { extractTelecomDisplayName(it, cleaned) }
@@ -710,10 +629,7 @@ object CallSessionController {
                 isConferenceActive = isConf,
                 canMergeCalls = canMerge && !(isConf && topLevelCalls.size == 1),
                 canSwapCalls = canSwap,
-                isSavedContact = if (isConf) false else primaryIdentity.isSavedContact,
-                callerIdBadge = if (isConf) "" else primaryIdentity.callerIdBadge,
-                callerCarrierRegion = if (isConf) "" else primaryIdentity.carrierOrRegion,
-                isSpamCaller = if (isConf) false else primaryIdentity.isSpamCaller
+                isSavedContact = if (isConf) false else primaryIdentity.isSavedContact
             )
         }
         _session.value?.let { updated ->
@@ -802,10 +718,7 @@ object CallSessionController {
                 isTestPreview = false,
                 isOutgoing = !isIncoming,
                 participants = listOf(initialParticipant),
-                isSavedContact = instantIdentity.isSavedContact,
-                callerIdBadge = instantIdentity.callerIdBadge,
-                callerCarrierRegion = instantIdentity.carrierOrRegion,
-                isSpamCaller = instantIdentity.isSpamCaller
+                isSavedContact = instantIdentity.isSavedContact
             )
             _session.value = initialSession
 
@@ -840,7 +753,7 @@ object CallSessionController {
             }
         }
 
-        // Resolve encrypted Vault + Device Phonebook + Live MengiCall Caller ID asynchronously and update in-place
+        // Resolve encrypted Vault + Device Phonebook contacts asynchronously and update in-place
         scope.launch {
             val resolvedName = lookupAndCacheCallerName(appContext, call, number)
             val refreshedIdentity = resolveInstantIdentity(call, number)
@@ -854,9 +767,6 @@ object CallSessionController {
                         cur.copy(
                             callerName = resolvedName.ifBlank { refreshedIdentity.displayName },
                             isSavedContact = refreshedIdentity.isSavedContact,
-                            callerIdBadge = refreshedIdentity.callerIdBadge,
-                            callerCarrierRegion = refreshedIdentity.carrierOrRegion,
-                            isSpamCaller = refreshedIdentity.isSpamCaller,
                             participants = cur.participants.map { p ->
                                 if (p.phoneNumber == number || CryptoManager.normalizePhone(p.phoneNumber) == normTarget) {
                                     p.copy(displayName = resolvedName.ifBlank { refreshedIdentity.displayName })
@@ -955,7 +865,7 @@ object CallSessionController {
             isSilentUpdate = false,
             isSavedContact = savedInitially
         )
-        // If we don't yet have a saved contact or Caller ID name, resolve from Vault + Contacts + Cloud Caller ID and update silently
+        // If we don't yet have a saved contact name, resolve from Vault + Device Contacts and update silently
         if (cleanPhone.isNotBlank() && cleanPhone != "Unknown Number" &&
             (cachedOrInitial.isBlank() || CryptoManager.normalizePhone(cachedOrInitial) == CryptoManager.normalizePhone(cleanPhone))
         ) {

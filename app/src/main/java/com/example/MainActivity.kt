@@ -38,28 +38,20 @@ class MainActivity : ComponentActivity() {
         runCatching { CallNotificationManager.ensureChannels(this) }
         handleIncomingIntent(intent)
 
-        // Sync system bar appearance & privacy shield with Android System Theme and user preferences
+        // Sync solid opaque matte system bars & privacy shield with user preferences
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.preferences
-                    .map { Triple(it.themeMode, it.isDarkMode, it.screenShieldEnabled) }
+                    .map { Pair(it.isDarkMode, it.screenShieldEnabled) }
                     .distinctUntilChanged()
-                    .collect { (themeMode, _, screenShieldEnabled) ->
+                    .collect { (isDarkMode, screenShieldEnabled) ->
                         applyPrivacyScreenShield(screenShieldEnabled)
-                        val systemNightMode =
-                            (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                                android.content.res.Configuration.UI_MODE_NIGHT_YES
-                        val effectiveDark = when (themeMode) {
-                            com.example.data.AppThemeMode.SYSTEM -> systemNightMode
-                            com.example.data.AppThemeMode.DARK -> true
-                            com.example.data.AppThemeMode.LIGHT -> false
-                        }
-                        val barStyle = if (effectiveDark) {
-                            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        val barStyle = if (isDarkMode) {
+                            androidx.activity.SystemBarStyle.dark(0xFF000000.toInt())
                         } else {
                             androidx.activity.SystemBarStyle.light(
-                                android.graphics.Color.TRANSPARENT,
-                                android.graphics.Color.TRANSPARENT
+                                0xFFD6DEE6.toInt(),
+                                0xFFD6DEE6.toInt()
                             )
                         }
                         runCatching {

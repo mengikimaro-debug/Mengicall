@@ -92,8 +92,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.ReportProblem
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -108,14 +106,12 @@ import com.example.telecom.CallParticipantItem
 import com.example.telecom.CallPhase
 import com.example.ui.theme.CallGreenContainerDark
 import com.example.ui.theme.CallGreenContainerLight
+import com.example.ui.theme.CallStudioAnswerContainerDark
+import com.example.ui.theme.CallStudioAnswerContainerLight
 import com.example.ui.theme.CallStudioAnswerEmerald
-import com.example.ui.theme.CallStudioAnswerEmeraldGlow
-import com.example.ui.theme.CallStudioDarkCanvasBottom
-import com.example.ui.theme.CallStudioDarkCanvasTop
+import com.example.ui.theme.CallStudioDeclineContainerDark
+import com.example.ui.theme.CallStudioDeclineContainerLight
 import com.example.ui.theme.CallStudioDeclineRuby
-import com.example.ui.theme.CallStudioDeclineRubyGlow
-import com.example.ui.theme.CallStudioLightCanvasBottom
-import com.example.ui.theme.CallStudioLightCanvasTop
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMengiColors
 
@@ -196,7 +192,7 @@ fun PopupCallOverlayCard(
         shape = RoundedCornerShape(28.dp),
         color = colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = if (isDark) 16.dp else 12.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(0.75.dp, colorScheme.outline)
     ) {
         Column(
@@ -328,56 +324,6 @@ fun PopupCallOverlayCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                    if (!session.isSavedContact && (session.callerIdBadge.isNotBlank() || session.callerCarrierRegion.isNotBlank())) {
-                        Spacer(modifier = Modifier.height(5.dp))
-                        val badgeLabel = buildString {
-                            if (session.isSpamCaller) {
-                                append("Spam / Scam")
-                            } else if (session.callerIdBadge.isNotBlank()) {
-                                append(session.callerIdBadge)
-                            }
-                            if (session.callerCarrierRegion.isNotBlank()) {
-                                if (isNotEmpty()) append(" • ")
-                                append(session.callerCarrierRegion)
-                            }
-                        }
-                        val pillBg = when {
-                            session.isSpamCaller -> extendedColors.emergencyContainer
-                            session.callerIdBadge.isNotBlank() -> colorScheme.primaryContainer
-                            else -> colorScheme.surfaceVariant
-                        }
-                        val pillText = when {
-                            session.isSpamCaller -> hangupRed
-                            session.callerIdBadge.isNotBlank() -> colorScheme.onPrimaryContainer
-                            else -> colorScheme.onSurfaceVariant
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = pillBg
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (session.isSpamCaller || session.callerIdBadge.isNotBlank()) {
-                                    Icon(
-                                        imageVector = if (session.isSpamCaller) Icons.Filled.ReportProblem else Icons.Filled.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = pillText,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                                Text(
-                                    text = badgeLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = pillText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -515,14 +461,14 @@ fun PopupCallOverlayCard(
                             label = stringResource(R.string.action_hold),
                             active = session.phase == CallPhase.HOLDING,
                             activeBg = holdAmber,
-                            activeContent = Color.White,
+                            activeContent = colorScheme.onPrimary,
                             onClick = onToggleHold,
                             tag = "popup_hold_btn"
                         )
                         Surface(
                             shape = CircleShape,
                             color = hangupRed,
-                            shadowElevation = 3.dp,
+                            shadowElevation = 0.dp,
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
@@ -533,7 +479,7 @@ fun PopupCallOverlayCard(
                                 Icon(
                                     imageVector = Icons.Filled.CallEnd,
                                     contentDescription = stringResource(R.string.action_hangup),
-                                    tint = Color.White,
+                                    tint = colorScheme.onPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -621,21 +567,26 @@ fun FullScreenCallOverlay(
     val isDark = extendedColors.isDark
 
     val answerEmerald = CallStudioAnswerEmerald
-    val answerEmeraldGlow = CallStudioAnswerEmeraldGlow
+    val answerContainer = if (isDark) CallStudioAnswerContainerDark else CallStudioAnswerContainerLight
     val declineRuby = CallStudioDeclineRuby
-    val declineRubyGlow = CallStudioDeclineRubyGlow
+    val declineContainer = if (isDark) CallStudioDeclineContainerDark else CallStudioDeclineContainerLight
 
-    val canvasTop = if (isDark) CallStudioDarkCanvasTop else CallStudioLightCanvasTop
-    val canvasBottom = if (isDark) CallStudioDarkCanvasBottom else CallStudioLightCanvasBottom
-    val glassCardBg = if (isDark) colorScheme.surface.copy(alpha = 0.78f) else colorScheme.surface.copy(alpha = 0.88f)
-    val glassBorderColor = if (isDark) Color.White.copy(alpha = 0.12f) else colorScheme.outline.copy(alpha = 0.45f)
+    val solidCardBg = colorScheme.surface
+    val solidBorderColor = extendedColors.cardBorder
 
     val phaseAuraColor = when (session.phase) {
-        CallPhase.INCOMING -> answerEmeraldGlow
+        CallPhase.INCOMING -> answerEmerald
         CallPhase.ACTIVE -> answerEmerald
         CallPhase.DIALING -> colorScheme.primary
         CallPhase.HOLDING -> extendedColors.favorite
         CallPhase.ENDED -> declineRuby
+    }
+    val phaseContainerColor = when (session.phase) {
+        CallPhase.INCOMING -> answerContainer
+        CallPhase.ACTIVE -> answerContainer
+        CallPhase.DIALING -> colorScheme.primaryContainer
+        CallPhase.HOLDING -> extendedColors.favoriteContainer
+        CallPhase.ENDED -> declineContainer
     }
 
     var showKeypad by remember { mutableStateOf(false) }
@@ -673,40 +624,7 @@ fun FullScreenCallOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(canvasTop, canvasBottom)
-                )
-            )
-            .drawBehind {
-                // Upper radial aura spotlight behind caller medallion
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            phaseAuraColor.copy(alpha = if (isDark) 0.24f else 0.16f),
-                            colorScheme.primary.copy(alpha = if (isDark) 0.10f else 0.06f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.26f),
-                        radius = size.minDimension * 0.72f
-                    ),
-                    radius = size.minDimension * 0.72f,
-                    center = Offset(size.width * 0.5f, size.height * 0.26f)
-                )
-                // Lower atmospheric rim glow behind call response deck
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.08f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.88f),
-                        radius = size.minDimension * 0.65f
-                    ),
-                    radius = size.minDimension * 0.65f,
-                    center = Offset(size.width * 0.5f, size.height * 0.88f)
-                )
-            }
+            .background(colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 22.dp, vertical = 14.dp)
@@ -717,7 +635,7 @@ fun FullScreenCallOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Frosted Utility Row: Minimize / Lock badge + SIM & Live Status Badge
+            // Top Solid Matte Utility Row: Minimize / Lock badge + SIM & Live Status Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -726,8 +644,8 @@ fun FullScreenCallOverlay(
                 if (session.isLockScreenIncoming && session.phase == CallPhase.INCOMING) {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = answerEmerald.copy(alpha = if (isDark) 0.20f else 0.14f),
-                        border = BorderStroke(1.dp, answerEmerald.copy(alpha = 0.55f))
+                        color = answerContainer,
+                        border = BorderStroke(1.dp, solidBorderColor)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
@@ -736,14 +654,14 @@ fun FullScreenCallOverlay(
                             Icon(
                                 imageVector = Icons.Filled.Lock,
                                 contentDescription = null,
-                                tint = if (isDark) answerEmeraldGlow else answerEmerald,
+                                tint = answerEmerald,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.call_incoming),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (isDark) answerEmeraldGlow else answerEmerald
+                                color = answerEmerald
                             )
                         }
                     }
@@ -754,8 +672,8 @@ fun FullScreenCallOverlay(
                             .clickable(onClick = onMinimizeToPopup)
                             .testTag("fullscreen_minimize_popup_btn"),
                         shape = RoundedCornerShape(22.dp),
-                        color = glassCardBg,
-                        border = BorderStroke(1.dp, glassBorderColor)
+                        color = solidCardBg,
+                        border = BorderStroke(1.dp, solidBorderColor)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -779,8 +697,8 @@ fun FullScreenCallOverlay(
 
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = glassCardBg,
-                    border = BorderStroke(1.dp, glassBorderColor)
+                    color = solidCardBg,
+                    border = BorderStroke(1.dp, solidBorderColor)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
@@ -802,7 +720,7 @@ fun FullScreenCallOverlay(
                 }
             }
 
-            // Centerpiece Caller Identity Stage with Multi-Ring Acoustic Sonar Medallion
+            // Centerpiece Caller Identity Stage with Flat Solid Matte Acoustic Rings
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -813,46 +731,40 @@ fun FullScreenCallOverlay(
                     modifier = Modifier.size(176.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Expanding concentric acoustic sonar rings when incoming or dialing
+                    // Expanding concentric solid matte rings when incoming or dialing (zero glow)
                     if (session.phase == CallPhase.INCOMING || session.phase == CallPhase.DIALING) {
                         val ring1 = sonarPhase1
                         val ring2 = sonarPhase2 % 1f
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val minR = 54.dp.toPx()
+                            val minR = 56.dp.toPx()
                             val maxR = size.minDimension / 2f
                             listOf(ring1, ring2).forEach { progress ->
                                 val radius = minR + (maxR - minR) * progress
-                                val alpha = (1f - progress).coerceIn(0f, 1f) * if (isDark) 0.55f else 0.42f
+                                val strokePx = ((1f - progress) * 2.2f).coerceAtLeast(0.5f).dp.toPx()
                                 drawCircle(
-                                    color = phaseAuraColor.copy(alpha = alpha),
+                                    color = solidBorderColor,
                                     radius = radius,
-                                    style = Stroke(width = 2.dp.toPx())
+                                    style = Stroke(width = strokePx)
                                 )
                             }
                         }
                     }
 
-                    // Sculpted luminous halo ring around avatar medallion
+                    // Flat solid matte frame ring around avatar medallion
                     Box(
                         modifier = Modifier
                             .size(122.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        phaseAuraColor.copy(alpha = if (isDark) 0.34f else 0.24f),
-                                        colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
-                                    )
-                                )
-                            )
+                            .background(phaseContainerColor)
                             .padding(5.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = colorScheme.surface,
-                            border = BorderStroke(2.dp, phaseAuraColor.copy(alpha = 0.65f)),
-                            shadowElevation = 10.dp
+                            border = BorderStroke(2.dp, phaseAuraColor),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp
                         ) {
                             ContactMonogramAvatar(
                                 name = session.callerName,
@@ -889,11 +801,11 @@ fun FullScreenCallOverlay(
                 if (!hideFullScreenNumber && session.phoneNumber.isNotBlank() && session.callerName != session.phoneNumber) {
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Sleek Monospaced Number Pill
+                    // Solid Monospaced Number Pill
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = glassCardBg,
-                        border = BorderStroke(0.9.dp, glassBorderColor)
+                        color = solidCardBg,
+                        border = BorderStroke(0.9.dp, solidBorderColor)
                     ) {
                         Text(
                             text = session.phoneNumber,
@@ -910,63 +822,6 @@ fun FullScreenCallOverlay(
                     }
                 }
 
-                if (!session.isSavedContact && (session.callerIdBadge.isNotBlank() || session.callerCarrierRegion.isNotBlank())) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val fsBadgeLabel = buildString {
-                        if (session.isSpamCaller) {
-                            append("Spam / Scam Warning")
-                        } else if (session.callerIdBadge.isNotBlank()) {
-                            append(session.callerIdBadge)
-                        }
-                        if (session.callerCarrierRegion.isNotBlank()) {
-                            if (isNotEmpty()) append(" • ")
-                            append(session.callerCarrierRegion)
-                        }
-                    }
-                    val fsPillBg = when {
-                        session.isSpamCaller -> declineRuby.copy(alpha = if (isDark) 0.24f else 0.14f)
-                        session.callerIdBadge.isNotBlank() -> colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.13f)
-                        else -> glassCardBg
-                    }
-                    val fsPillBorder = when {
-                        session.isSpamCaller -> declineRuby.copy(alpha = 0.6f)
-                        session.callerIdBadge.isNotBlank() -> colorScheme.primary.copy(alpha = 0.45f)
-                        else -> glassBorderColor
-                    }
-                    val fsPillText = when {
-                        session.isSpamCaller -> if (isDark) declineRubyGlow else declineRuby
-                        session.callerIdBadge.isNotBlank() -> colorScheme.primary
-                        else -> colorScheme.onSurfaceVariant
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = fsPillBg,
-                        border = BorderStroke(1.dp, fsPillBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (session.isSpamCaller || session.callerIdBadge.isNotBlank()) {
-                                Icon(
-                                    imageVector = if (session.isSpamCaller) Icons.Filled.ReportProblem else Icons.Filled.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = fsPillText,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            Text(
-                                text = fsBadgeLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = fsPillText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Live Phase Pill + Active Acoustic Waveform Equalizer
@@ -980,8 +835,8 @@ fun FullScreenCallOverlay(
 
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = phaseAuraColor.copy(alpha = if (isDark) 0.18f else 0.13f),
-                    border = BorderStroke(1.dp, phaseAuraColor.copy(alpha = 0.45f))
+                    color = phaseContainerColor,
+                    border = BorderStroke(1.dp, solidBorderColor)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
@@ -991,7 +846,7 @@ fun FullScreenCallOverlay(
                         if (session.phase == CallPhase.ACTIVE) {
                             LiveCallWaveformBars(
                                 pulse = wavePulse,
-                                tint = if (isDark) answerEmeraldGlow else answerEmerald
+                                tint = answerEmerald
                             )
                         } else {
                             Box(
@@ -1012,7 +867,7 @@ fun FullScreenCallOverlay(
                                 },
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = if (isDark) phaseAuraColor else phaseAuraColor
+                            color = phaseAuraColor
                         )
                     }
                 }
@@ -1029,11 +884,11 @@ fun FullScreenCallOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (session.phase == CallPhase.INCOMING) {
-                    // Compact Frosted Quick Utility Bar: Silence Ringer & Quick Message
+                    // Compact Solid Matte Quick Utility Bar: Silence Ringer & Quick Message
                     Surface(
                         shape = RoundedCornerShape(26.dp),
-                        color = glassCardBg,
-                        border = BorderStroke(1.dp, glassBorderColor),
+                        color = solidCardBg,
+                        border = BorderStroke(1.dp, solidBorderColor),
                         modifier = Modifier.padding(bottom = 20.dp)
                     ) {
                         Row(
@@ -1046,7 +901,7 @@ fun FullScreenCallOverlay(
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(
                                         if (session.isRingerSilenced) colorScheme.primaryContainer
-                                        else Color.Transparent
+                                        else solidCardBg
                                     )
                                     .clickable(onClick = onSilenceRinger)
                                     .padding(horizontal = 14.dp, vertical = 9.dp)
@@ -1071,7 +926,7 @@ fun FullScreenCallOverlay(
                                 modifier = Modifier
                                     .width(1.dp)
                                     .height(22.dp)
-                                    .background(glassBorderColor)
+                                    .background(solidBorderColor)
                             )
 
                             Row(
@@ -1098,7 +953,7 @@ fun FullScreenCallOverlay(
                         }
                     }
 
-                    // Signature Flagship Dual Vertical Lift-or-Tap Gesture Pods
+                    // Flat Solid Matte Dual Vertical Lift-or-Tap Gesture Pods
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1111,8 +966,7 @@ fun FullScreenCallOverlay(
                             hint = "Swipe up or tap",
                             icon = Icons.Filled.CallEnd,
                             primaryColor = declineRuby,
-                            glowColor = declineRubyGlow,
-                            isDark = isDark,
+                            containerColor = declineContainer,
                             isPulsing = false,
                             podTag = "fullscreen_decline_pod",
                             orbTag = "fullscreen_decline_btn",
@@ -1128,8 +982,7 @@ fun FullScreenCallOverlay(
                             hint = "Swipe up or tap",
                             icon = Icons.Filled.Call,
                             primaryColor = answerEmerald,
-                            glowColor = answerEmeraldGlow,
-                            isDark = isDark,
+                            containerColor = answerContainer,
                             isPulsing = true,
                             podTag = "fullscreen_slide_to_answer_bar",
                             orbTag = "fullscreen_answer_slider_thumb",
@@ -1160,13 +1013,14 @@ fun FullScreenCallOverlay(
                     }
 
                     if (!showKeypad) {
-                        // Sculpted Frosted Studio 6-Action Control Deck
+                        // Flat Solid Matte 6-Action Control Deck
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(30.dp),
-                            color = glassCardBg,
+                            color = solidCardBg,
                             tonalElevation = 0.dp,
-                            border = BorderStroke(1.dp, glassBorderColor)
+                            shadowElevation = 0.dp,
+                            border = BorderStroke(1.dp, solidBorderColor)
                         ) {
                             Column(
                                 modifier = Modifier.padding(vertical = 18.dp, horizontal = 10.dp),
@@ -1210,7 +1064,7 @@ fun FullScreenCallOverlay(
                                         label = stringResource(R.string.action_hold),
                                         active = session.phase == CallPhase.HOLDING,
                                         activeBg = extendedColors.favorite,
-                                        activeContent = Color.White,
+                                        activeContent = colorScheme.onPrimary,
                                         onClick = onToggleHold
                                     )
                                     FullCallControlTile(
@@ -1218,7 +1072,7 @@ fun FullScreenCallOverlay(
                                         label = "Add Call",
                                         active = showAddCallerPicker || session.participants.size >= 2,
                                         activeBg = answerEmerald,
-                                        activeContent = Color.White,
+                                        activeContent = colorScheme.onPrimary,
                                         onClick = { showAddCallerPicker = true }
                                     )
                                     FullCallControlTile(
@@ -1226,7 +1080,7 @@ fun FullScreenCallOverlay(
                                         label = stringResource(R.string.action_message),
                                         active = false,
                                         activeBg = extendedColors.messageIconBlue,
-                                        activeContent = Color.White,
+                                        activeContent = colorScheme.onPrimary,
                                         inactiveIconTint = extendedColors.messageIconBlue,
                                         onClick = onOpenMessage
                                     )
@@ -1238,10 +1092,10 @@ fun FullScreenCallOverlay(
                             onClick = { showKeypad = false },
                             shape = RoundedCornerShape(22.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = glassCardBg,
+                                containerColor = solidCardBg,
                                 contentColor = colorScheme.onSurface
                             ),
-                            border = BorderStroke(1.dp, glassBorderColor)
+                            border = BorderStroke(1.dp, solidBorderColor)
                         ) {
                             Text("Hide Keypad", fontWeight = FontWeight.SemiBold)
                         }
@@ -1249,12 +1103,13 @@ fun FullScreenCallOverlay(
 
                     Spacer(modifier = Modifier.height(22.dp))
 
-                    // Sculpted Flagship Stadium End-Call Pill Dock
+                    // Flat Solid Matte Stadium End-Call Pill Dock
                     Surface(
                         shape = RoundedCornerShape(34.dp),
                         color = declineRuby,
-                        shadowElevation = 10.dp,
-                        border = BorderStroke(1.5.dp, declineRubyGlow.copy(alpha = 0.65f)),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
+                        border = BorderStroke(1.dp, solidBorderColor),
                         modifier = Modifier
                             .height(64.dp)
                             .width(196.dp)
@@ -1273,7 +1128,7 @@ fun FullScreenCallOverlay(
                             Icon(
                                 imageVector = Icons.Filled.CallEnd,
                                 contentDescription = stringResource(R.string.action_hangup),
-                                tint = Color.White,
+                                tint = colorScheme.onPrimary,
                                 modifier = Modifier.size(26.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -1283,7 +1138,7 @@ fun FullScreenCallOverlay(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.2.sp
                                 ),
-                                color = Color.White
+                                color = colorScheme.onPrimary
                             )
                         }
                     }
@@ -1310,8 +1165,8 @@ fun FullScreenCallOverlay(
 }
 
 /**
- * Signature Vertical Lift-or-Tap Gesture Pod for Full-Screen Incoming Calls.
- * Supports smooth upward drag along a glowing glass capsule OR instant single-tap response.
+ * Flat Solid Matte Vertical Lift-or-Tap Gesture Pod for Full-Screen Incoming Calls.
+ * Supports smooth upward drag along a solid matte capsule OR instant single-tap response.
  */
 @Composable
 private fun VerticalLiftCallPod(
@@ -1319,8 +1174,7 @@ private fun VerticalLiftCallPod(
     hint: String,
     icon: ImageVector,
     primaryColor: Color,
-    glowColor: Color,
-    isDark: Boolean,
+    containerColor: Color,
     isPulsing: Boolean,
     podTag: String,
     orbTag: String,
@@ -1331,6 +1185,7 @@ private fun VerticalLiftCallPod(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
+    val extendedColors = LocalMengiColors.current
 
     val podHeight = 158.dp
     val orbSize = 68.dp
@@ -1369,8 +1224,10 @@ private fun VerticalLiftCallPod(
                 .height(podHeight)
                 .testTag(podTag),
             shape = RoundedCornerShape(42.dp),
-            color = primaryColor.copy(alpha = if (isDark) 0.16f else 0.11f),
-            border = BorderStroke(1.4.dp, primaryColor.copy(alpha = if (isDark) 0.52f else 0.42f))
+            color = containerColor,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+            border = BorderStroke(1.2.dp, extendedColors.cardBorder)
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -1383,7 +1240,7 @@ private fun VerticalLiftCallPod(
                 }
                 val progress = ((-dragY.value) / maxLiftPx).coerceIn(0f, 1f)
 
-                // Rising translucent color fill behind the dragged orb
+                // Rising solid matte fill behind the dragged orb (zero transparency or gradient)
                 val fillHeightDp = with(density) {
                     (orbSize.toPx() + (-dragY.value).coerceAtLeast(0f)).toDp()
                 }
@@ -1392,14 +1249,7 @@ private fun VerticalLiftCallPod(
                         .fillMaxWidth()
                         .height(fillHeightDp.coerceAtMost(maxHeight))
                         .clip(RoundedCornerShape(34.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    glowColor.copy(alpha = 0.34f + progress * 0.25f),
-                                    primaryColor.copy(alpha = 0.22f)
-                                )
-                            )
-                        )
+                        .background(colorScheme.surface)
                         .align(Alignment.BottomCenter)
                 )
 
@@ -1420,13 +1270,13 @@ private fun VerticalLiftCallPod(
                             Icon(
                                 imageVector = Icons.Filled.KeyboardArrowUp,
                                 contentDescription = null,
-                                tint = (if (isDark) glowColor else primaryColor).copy(alpha = 0.95f),
+                                tint = primaryColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Icon(
                                 imageVector = Icons.Filled.KeyboardArrowUp,
                                 contentDescription = null,
-                                tint = (if (isDark) glowColor else primaryColor).copy(alpha = 0.50f),
+                                tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .offset(y = (-8).dp)
                                     .size(18.dp)
@@ -1445,12 +1295,13 @@ private fun VerticalLiftCallPod(
                     }
                 }
 
-                // Luminous Circular Call Orb (supports smooth Swipe Up OR Direct Tap)
+                // Flat Solid Circular Call Orb (supports smooth Swipe Up OR Direct Tap)
                 Surface(
                     shape = CircleShape,
                     color = primaryColor,
-                    shadowElevation = 8.dp,
-                    border = BorderStroke(2.dp, glowColor.copy(alpha = 0.7f)),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                    border = BorderStroke(1.5.dp, extendedColors.cardBorder),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .offset { IntOffset(0, dragY.value.roundToInt()) }
@@ -1513,7 +1364,7 @@ private fun VerticalLiftCallPod(
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = Color.White,
+                            tint = colorScheme.onPrimary,
                             modifier = Modifier.size(30.dp)
                         )
                     }
@@ -1524,7 +1375,7 @@ private fun VerticalLiftCallPod(
         Text(
             text = hint,
             style = MaterialTheme.typography.labelSmall,
-            color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            color = colorScheme.onSurfaceVariant,
             maxLines = 1
         )
     }
@@ -1571,6 +1422,7 @@ private fun FullCallControlTile(
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val extendedColors = LocalMengiColors.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -1582,12 +1434,13 @@ private fun FullCallControlTile(
         Surface(
             modifier = Modifier.size(58.dp),
             shape = RoundedCornerShape(22.dp),
-            color = if (active) activeBg else colorScheme.surfaceVariant.copy(alpha = 0.85f),
+            color = if (active) activeBg else colorScheme.surfaceVariant,
             border = BorderStroke(
-                width = if (active) 0.dp else 0.9.dp,
-                color = if (active) Color.Transparent else colorScheme.outline.copy(alpha = 0.45f)
+                width = 0.9.dp,
+                color = if (active) activeBg else extendedColors.cardBorder
             ),
-            shadowElevation = if (active) 5.dp else 0.dp
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1613,6 +1466,7 @@ private fun FullCallControlTile(
 @Composable
 private fun InCallDtmfPad(onDigit: (Char) -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
+    val extendedColors = LocalMengiColors.current
     val rows = listOf(
         listOf('1', '2', '3'),
         listOf('4', '5', '6'),
@@ -1632,8 +1486,10 @@ private fun InCallDtmfPad(onDigit: (Char) -> Unit) {
                             .clip(RoundedCornerShape(20.dp))
                             .clickable { onDigit(ch) },
                         shape = RoundedCornerShape(20.dp),
-                        color = colorScheme.surfaceVariant.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.45f))
+                        color = colorScheme.surfaceVariant,
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
+                        border = BorderStroke(1.dp, extendedColors.cardBorder)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(

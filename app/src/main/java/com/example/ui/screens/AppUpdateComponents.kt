@@ -12,8 +12,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -133,32 +131,25 @@ internal fun UpdateOrbitalEmblem(
         label = "orbital_halo"
     )
 
+    val colorScheme = MaterialTheme.colorScheme
     Box(
         modifier = modifier.size(86.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Outer ambient breathing halo
+        // Flat solid matte orbital plate (zero radial glow)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .scale(haloScale)
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = if (extendedColors.isDark) 0.28f else 0.18f),
-                            accentColor.copy(alpha = 0.03f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(colorScheme.surfaceVariant)
         )
 
         // Orbital progress / status track
         Canvas(modifier = Modifier.size(78.dp)) {
             val strokeWidth = 3.5.dp.toPx()
             drawArc(
-                color = accentColor.copy(alpha = if (extendedColors.isDark) 0.22f else 0.16f),
+                color = extendedColors.cardBorder,
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -185,7 +176,7 @@ internal fun UpdateOrbitalEmblem(
                 }
                 updateState is AppUpdateState.UpToDate || updateState is AppUpdateState.Installed -> {
                     drawArc(
-                        color = accentColor.copy(alpha = 0.85f),
+                        color = accentColor,
                         startAngle = 0f,
                         sweepAngle = 360f,
                         useCenter = false,
@@ -198,9 +189,10 @@ internal fun UpdateOrbitalEmblem(
         // Core rounded MengiCall emblem
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
+            color = colorScheme.surface,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.mengicall_call_icon),
@@ -242,7 +234,7 @@ internal fun UpdateConnectedPipeline(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = colorScheme.surfaceVariant.copy(alpha = if (extendedColors.isDark) 0.72f else 0.85f),
+        color = colorScheme.surfaceVariant,
         border = BorderStroke(0.9.dp, extendedColors.cardBorder)
     ) {
         Column(
@@ -263,15 +255,15 @@ internal fun UpdateConnectedPipeline(
                         targetValue = when {
                             isDone -> completeColor
                             isCurrent -> accentColor
-                            else -> colorScheme.outline.copy(alpha = 0.45f)
+                            else -> colorScheme.outline
                         },
                         animationSpec = tween(260),
                         label = "pipeline_node_$index"
                     )
                     val nodeBg by animateColorAsState(
                         targetValue = when {
-                            isDone -> completeColor.copy(alpha = 0.16f)
-                            isCurrent -> accentColor.copy(alpha = 0.18f)
+                            isDone -> extendedColors.incomingContainer
+                            isCurrent -> colorScheme.primaryContainer
                             else -> colorScheme.surface
                         },
                         animationSpec = tween(260),
@@ -325,7 +317,7 @@ internal fun UpdateConnectedPipeline(
                                 .padding(horizontal = 4.dp)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(99.dp))
-                                .background(colorScheme.outline.copy(alpha = 0.25f))
+                                .background(colorScheme.outline)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -376,8 +368,8 @@ internal fun ReleaseNotesShowcaseCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = colorScheme.surfaceVariant.copy(alpha = if (extendedColors.isDark) 0.75f else 0.9f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.26f))
+        color = colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, extendedColors.cardBorder)
     ) {
         Column(
             modifier = Modifier
@@ -399,7 +391,7 @@ internal fun ReleaseNotesShowcaseCard(
                         modifier = Modifier
                             .size(30.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(accentColor.copy(alpha = 0.16f)),
+                            .background(colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -421,7 +413,7 @@ internal fun ReleaseNotesShowcaseCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = accentColor.copy(alpha = 0.14f)
+                        color = colorScheme.primaryContainer
                     ) {
                         Text(
                             text = formatUpdateMb(release.apkSizeBytes),
@@ -458,7 +450,7 @@ internal fun UpdateCapabilityBadge(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        color = colorScheme.surfaceVariant.copy(alpha = if (extendedColors.isDark) 0.72f else 0.86f),
+        color = colorScheme.surfaceVariant,
         border = BorderStroke(0.9.dp, extendedColors.cardBorder)
     ) {
         Row(
@@ -470,7 +462,7 @@ internal fun UpdateCapabilityBadge(
                 modifier = Modifier
                     .size(26.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(tint.copy(alpha = 0.15f)),
+                    .background(colorScheme.surface),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -513,6 +505,7 @@ internal fun SystemAllAuthorityStudioCard(
         label = "system_all_readiness"
     )
 
+    val readinessBg = if (allGranted) extendedColors.incomingContainer else colorScheme.primaryContainer
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -521,7 +514,7 @@ internal fun SystemAllAuthorityStudioCard(
         color = colorScheme.surface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (allGranted) extendedColors.incomingAccent.copy(alpha = 0.35f) else extendedColors.cardBorder
+            color = extendedColors.cardBorder
         )
     ) {
         Column(
@@ -547,7 +540,7 @@ internal fun SystemAllAuthorityStudioCard(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(readinessColor.copy(alpha = 0.15f)),
+                            .background(readinessBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -581,7 +574,7 @@ internal fun SystemAllAuthorityStudioCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = readinessColor.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f)
+                        color = readinessBg
                     ) {
                         Text(
                             text = "${authoritySnapshot.readinessPercent}%",
@@ -609,7 +602,7 @@ internal fun SystemAllAuthorityStudioCard(
                     .height(7.dp)
                     .clip(RoundedCornerShape(99.dp)),
                 color = readinessColor,
-                trackColor = readinessColor.copy(alpha = 0.15f),
+                trackColor = colorScheme.surfaceVariant,
                 strokeCap = StrokeCap.Round
             )
 
@@ -619,7 +612,7 @@ internal fun SystemAllAuthorityStudioCard(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = matteAccent,
-                        contentColor = Color.White
+                        contentColor = colorScheme.onPrimary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -641,8 +634,8 @@ internal fun SystemAllAuthorityStudioCard(
 
             AnimatedVisibility(
                 visible = showDetails,
-                enter = expandVertically(MengiMotion.spatialSpring()) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                enter = expandVertically(MengiMotion.spatialSpring()),
+                exit = shrinkVertically(tween(160))
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     authoritySnapshot.items.forEach { item ->
@@ -671,10 +664,10 @@ private fun AuthorityStudioRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = colorScheme.surfaceVariant.copy(alpha = if (extendedColors.isDark) 0.72f else 0.85f),
+        color = colorScheme.surfaceVariant,
         border = BorderStroke(
             width = 0.85.dp,
-            color = if (item.granted) grantedColor.copy(alpha = 0.30f) else extendedColors.cardBorder
+            color = extendedColors.cardBorder
         )
     ) {
         Row(
@@ -689,8 +682,8 @@ private fun AuthorityStudioRow(
                     .size(30.dp)
                     .clip(CircleShape)
                     .background(
-                        if (item.granted) grantedColor.copy(alpha = 0.16f)
-                        else accentColor.copy(alpha = 0.14f)
+                        if (item.granted) extendedColors.incomingContainer
+                        else colorScheme.primaryContainer
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -720,7 +713,7 @@ private fun AuthorityStudioRow(
             if (item.granted) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = grantedColor.copy(alpha = 0.14f)
+                    color = extendedColors.incomingContainer
                 ) {
                     Text(
                         text = "Active",
@@ -786,7 +779,7 @@ internal fun GithubReleaseChannelCard(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(matteAccent.copy(alpha = 0.14f)),
+                            .background(colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -837,8 +830,8 @@ internal fun GithubReleaseChannelCard(
 
             AnimatedVisibility(
                 visible = isEditingRepo,
-                enter = expandVertically(MengiMotion.spatialSpring()) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                enter = expandVertically(MengiMotion.spatialSpring()),
+                exit = shrinkVertically(tween(160))
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(

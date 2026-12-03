@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,9 +35,9 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -165,6 +166,10 @@ fun ContactsScreen(
                     FilledTonalButton(
                         onClick = onSyncDeviceContacts,
                         shape = RoundedCornerShape(26.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (extendedColors.isDark) extendedColors.tealAccent else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (extendedColors.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
@@ -197,7 +202,7 @@ fun ContactsScreen(
             item(key = "contacts_count_header") {
                 NextGenSectionHeader(
                     title = "Contacts (${contacts.size})",
-                    accentColor = MaterialTheme.colorScheme.primary
+                    accentColor = MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -219,9 +224,9 @@ fun ContactsScreen(
                     onOpenDetail = { onOpenContactDetail(contact) },
                     modifier = Modifier
                         .animateItem(
-                            fadeInSpec = tween(210),
+                            fadeInSpec = null,
                             placementSpec = MengiMotion.itemPlacementSpring,
-                            fadeOutSpec = tween(170)
+                            fadeOutSpec = null
                         )
                         .mengiViewportDepthMotion(
                             listState = listState,
@@ -379,7 +384,7 @@ private fun ContactRowCard(
                         Text(
                             text = "• $callHistoryCount ${if (callHistoryCount == 1) "call" else "calls"}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -401,13 +406,26 @@ private fun ContactRowCard(
                 label = "contact_fav_tint_${contact.id}"
             )
 
-            IconButton(onClick = onToggleFavorite) {
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (contact.isFavorite) extendedColors.favoriteContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    .nextGenPressScale(pressedScale = 0.86f, onClick = onToggleFavorite)
+                    .testTag("contact_fav_btn_${contact.id}"),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = if (contact.isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
                     contentDescription = stringResource(R.string.cd_favorite_toggle),
                     tint = favTint,
                     modifier = Modifier
-                        .size(21.dp)
+                        .size(20.dp)
                         .graphicsLayer {
                             scaleX = favScale
                             scaleY = favScale
@@ -416,14 +434,26 @@ private fun ContactRowCard(
                 )
             }
 
-            IconButton(onClick = onMessage) {
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(extendedColors.messageContainer)
+                    .nextGenPressScale(pressedScale = 0.86f, onClick = onMessage)
+                    .testTag("contact_msg_btn_${contact.id}"),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Chat,
                     contentDescription = stringResource(R.string.cd_message_contact),
                     tint = extendedColors.messageIconBlue,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.width(6.dp))
 
             // Classic Solid Green Call Icon Button with elastic press spring
             Box(
@@ -431,7 +461,8 @@ private fun ContactRowCard(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(extendedColors.incomingAccent)
-                    .nextGenPressScale(pressedScale = 0.85f, onClick = onCall),
+                    .nextGenPressScale(pressedScale = 0.85f, onClick = onCall)
+                    .testTag("contact_call_btn_${contact.id}"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

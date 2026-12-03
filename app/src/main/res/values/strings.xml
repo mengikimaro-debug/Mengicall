@@ -67,13 +67,9 @@
     <string name="message_popup_view_title">Messages in Pop-up View</string>
     <string name="prefer_mengitex_title">Link with Mengitex</string>
     <string name="mengitex_link_title">Mengitex Link</string>
-    <string name="dark_mode_title">Dark Mode</string>
-    <string name="system_theme_title">Android System Theme</string>
-    <string name="theme_mode_system">System</string>
-    <string name="theme_mode_light">Light</string>
-    <string name="theme_mode_dark">Dark</string>
-    <string name="dynamic_system_colors_title">Android Wallpaper Colors</string>
-    <string name="open_android_display_settings">Android Display &amp; Theme</string>
+    <string name="dark_mode_title">Appearance</string>
+    <string name="theme_mode_light">Light Mode</string>
+    <string name="theme_mode_dark">Dark Mode</string>
     <string name="blocked_numbers_title">Blocked Numbers</string>
 
     <!-- Notification Channels -->
@@ -93,11 +89,7 @@
     <string name="cd_delete_recording">Delete recording</string>
     <string name="cd_open_backup">Backup and restore</string>
 
-    <!-- Backup, Analytics, Caller ID & Updates -->
-    <string name="caller_id_title">Caller ID</string>
-    <string name="caller_id_lookup_hint">Enter phone number to identify</string>
-    <string name="auto_caller_id_title">Live Caller ID Lookup</string>
-    <string name="auto_caller_id_subtitle">Identify unsaved numbers automatically during calls and in Recents</string>
+    <!-- Backup, Analytics & Updates -->
     <string name="backup_hub_title">Backup &amp; Restore</string>
     <string name="analytics_title">Call Analytics</string>
     <string name="app_updates_title">App Updates</string>

@@ -9,12 +9,12 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 1.5.0)"
+        description: "Release version name (e.g. 1.5.1)"
         required: true
-        default: "1.5.0"
+        default: "1.5.1"
         type: string
       version_code:
-        description: "Android versionCode (optional; defaults to GitHub run number)"
+        description: "Android versionCode (optional; defaults to MAJOR*10000 + MINOR*100 + PATCH)"
         required: false
         default: ""
         type: string
@@ -83,8 +83,9 @@ jobs:
           fi
 
           VERSION_NAME="${RAW_TAG#v}"
+          VERSION_NAME="${VERSION_NAME#V}"
           if [ -z "$VERSION_NAME" ]; then
-            VERSION_NAME="1.5.0"
+            VERSION_NAME="1.5.1"
           fi
 
           if [ "${{ github.event_name }}" = "release" ] || [ "${{ github.event_name }}" = "push" ]; then
@@ -93,22 +94,21 @@ jobs:
             TAG_NAME="v${VERSION_NAME}"
           fi
 
-          INPUT_CODE="${{ github.event.inputs.version_code }}"
-          GRADLE_VCODE=$(grep -Eo 'versionCode.*\?: [0-9]+' app/build.gradle.kts | grep -Eo '[0-9]+$' || echo "6")
-          RUN_NUM="${{ github.run_number }}"
-          if ! [[ "$RUN_NUM" =~ ^[0-9]+$ ]]; then
-            RUN_NUM=1
-          fi
-          AUTO_VCODE=$(( GRADLE_VCODE + RUN_NUM ))
+          # Deterministic semver versionCode (MAJOR*10000 + MINOR*100 + PATCH, e.g. 1.5.1 -> 10501)
+          # Matches app/build.gradle.kts 1-to-1 so switching between AI Studio and GitHub APKs never downgrades.
+          CLEAN_SEMVER="${VERSION_NAME%%-*}"
+          CLEAN_SEMVER="${CLEAN_SEMVER%%+*}"
+          IFS='.' read -r V_MAJ V_MIN V_PAT <<< "$CLEAN_SEMVER"
+          V_MAJ="${V_MAJ//[^0-9]/}"; V_MAJ="${V_MAJ:-1}"
+          V_MIN="${V_MIN//[^0-9]/}"; V_MIN="${V_MIN:-5}"
+          V_PAT="${V_PAT//[^0-9]/}"; V_PAT="${V_PAT:-1}"
+          SEMVER_VCODE=$(( 10#$V_MAJ * 10000 + 10#$V_MIN * 100 + 10#$V_PAT ))
 
-          if [[ "$INPUT_CODE" =~ ^[0-9]+$ ]] && [ "$INPUT_CODE" -gt 0 ]; then
+          INPUT_CODE="${{ github.event.inputs.version_code }}"
+          if [[ "$INPUT_CODE" =~ ^[0-9]+$ ]] && [ "$INPUT_CODE" -ge "$SEMVER_VCODE" ]; then
             VERSION_CODE="$INPUT_CODE"
           else
-            VERSION_CODE="$AUTO_VCODE"
-          fi
-
-          if [ "$VERSION_CODE" -lt "$GRADLE_VCODE" ]; then
-            VERSION_CODE="$AUTO_VCODE"
+            VERSION_CODE="$SEMVER_VCODE"
           fi
 
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
@@ -177,22 +177,13 @@ jobs:
             echo "signing_mode=repository-persistent" >> "$GITHUB_OUTPUT"
             echo "Using persistent repository signing certificate (debug.keystore.base64 -> alias: upload) for seamless in-place updates."
           else
-            FALLBACK_PASS="MengiCallReleaseKey2026"
-            rm -f "$KEYSTORE_FILE"
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_FILE" \
-              -alias upload \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "$FALLBACK_PASS" \
-              -keypass "$FALLBACK_PASS" \
-              -dname "CN=MengiCall, OU=Mobile, O=MengiCall, L=Dar es Salaam, S=DSM, C=TZ"
-            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$FALLBACK_PASS" >> "$GITHUB_ENV"
-            echo "signing_mode=auto-generated" >> "$GITHUB_OUTPUT"
+            echo "::error::No persistent signing keystore found! Never auto-generate random throwaway keys because that breaks in-place updates. Keep debug.keystore.base64 in the repo or configure KEYSTORE_BASE64 secret."
+            exit 1
           fi
+
+          CERT_SHA256=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "${STORE_PASSWORD:-MengiCallReleaseKey2026}" -alias upload | awk '/SHA256:/ {print $2; exit}')
+          echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Signing certificate SHA-256: $CERT_SHA256"
 
       - name: Build signed Release APK
         shell: bash

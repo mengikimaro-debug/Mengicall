@@ -118,8 +118,6 @@ object BackupCryptoEngine {
 
         val prefsObj = JSONObject()
         prefsObj.put("isDarkMode", payload.preferences.isDarkMode)
-        prefsObj.put("themeMode", payload.preferences.themeMode.name)
-        prefsObj.put("useDynamicSystemColors", payload.preferences.useDynamicSystemColors)
         prefsObj.put("autoBlockUnknown", payload.preferences.autoBlockUnknown)
         prefsObj.put("autoBlockFiveCallsEnabled", payload.preferences.autoBlockFiveCallsEnabled)
         prefsObj.put("vibrationEnabled", payload.preferences.vibrationEnabled)
@@ -129,7 +127,6 @@ object BackupCryptoEngine {
         prefsObj.put("instantIncomingScreenEnabled", payload.preferences.instantIncomingScreenEnabled)
         prefsObj.put("simSelectionMode", payload.preferences.simSelectionMode.name)
         prefsObj.put("hideSavedCallerNumberInCalls", payload.preferences.hideSavedCallerNumberInCalls)
-        prefsObj.put("autoCallerIdLookupEnabled", payload.preferences.autoCallerIdLookupEnabled)
         root.put("preferences", prefsObj)
 
         return root
@@ -213,17 +210,8 @@ object BackupCryptoEngine {
             SimSelectionMode.valueOf(prefsObj?.optString("simSelectionMode", SimSelectionMode.ASK_EVERY_TIME.name) ?: SimSelectionMode.ASK_EVERY_TIME.name)
         }.getOrDefault(SimSelectionMode.ASK_EVERY_TIME)
 
-        val themeMode = runCatching {
-            com.example.data.AppThemeMode.valueOf(
-                prefsObj?.optString("themeMode", com.example.data.AppThemeMode.SYSTEM.name)
-                    ?: com.example.data.AppThemeMode.SYSTEM.name
-            )
-        }.getOrDefault(com.example.data.AppThemeMode.SYSTEM)
-
         val prefs = MengiPreferences(
             isDarkMode = prefsObj?.optBoolean("isDarkMode", true) ?: true,
-            themeMode = themeMode,
-            useDynamicSystemColors = prefsObj?.optBoolean("useDynamicSystemColors", true) ?: true,
             autoBlockUnknown = prefsObj?.optBoolean("autoBlockUnknown", true) ?: true,
             autoBlockFiveCallsEnabled = prefsObj?.optBoolean("autoBlockFiveCallsEnabled", true) ?: true,
             vibrationEnabled = prefsObj?.optBoolean("vibrationEnabled", true) ?: true,
@@ -232,8 +220,7 @@ object BackupCryptoEngine {
             screenShieldEnabled = prefsObj?.optBoolean("screenShieldEnabled", false) ?: false,
             instantIncomingScreenEnabled = prefsObj?.optBoolean("instantIncomingScreenEnabled", true) ?: true,
             simSelectionMode = simMode,
-            hideSavedCallerNumberInCalls = prefsObj?.optBoolean("hideSavedCallerNumberInCalls", false) ?: false,
-            autoCallerIdLookupEnabled = prefsObj?.optBoolean("autoCallerIdLookupEnabled", true) ?: true
+            hideSavedCallerNumberInCalls = prefsObj?.optBoolean("hideSavedCallerNumberInCalls", false) ?: false
         )
 
         return VaultBackupPayload(

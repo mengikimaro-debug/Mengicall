@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,14 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
@@ -57,7 +53,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.AppThemeMode
 import com.example.data.BlockedNumberItem
 import com.example.data.MengiPreferences
 import com.example.ui.components.NextGenGlassCard
@@ -72,17 +67,14 @@ fun SettingsAndVaultSheetContent(
     preferences: MengiPreferences,
     blockedNumbers: List<BlockedNumberItem>,
     nowMillis: Long,
-    onSelectThemeMode: (AppThemeMode) -> Unit,
-    onToggleDynamicSystemColors: (Boolean) -> Unit,
+    onSetDarkMode: (Boolean) -> Unit,
     onToggleAutoBlockUnknown: (Boolean) -> Unit,
     onToggleAutoBlockFiveCalls: (Boolean) -> Unit,
     onToggleScreenShield: (Boolean) -> Unit,
     onToggleHideSavedCallerNumber: (Boolean) -> Unit,
-    onToggleAutoCallerIdLookup: (Boolean) -> Unit,
     onBlockManualNumber: (String) -> Unit,
     onUnblockNumber: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val extendedColors = LocalMengiColors.current
     var manualBlockInput by remember { mutableStateOf("") }
 
@@ -94,11 +86,11 @@ fun SettingsAndVaultSheetContent(
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Android System Theme Studio Card
+        // Static Ultra-Matte Appearance Selector (No Dynamic / System Theme)
         NextGenGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("settings_system_theme_card"),
+                .testTag("settings_matte_theme_card"),
             cornerRadius = 22.dp,
             accentColor = MaterialTheme.colorScheme.primary
         ) {
@@ -122,15 +114,15 @@ fun SettingsAndVaultSheetContent(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.system_theme_title),
+                            text = stringResource(R.string.dark_mode_title),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = when (preferences.themeMode) {
-                                AppThemeMode.SYSTEM -> "Follows Android System automatically"
-                                AppThemeMode.LIGHT -> "Always Light theme"
-                                AppThemeMode.DARK -> "Always Dark theme"
+                            text = if (preferences.isDarkMode) {
+                                "Solid Matte Dark palette"
+                            } else {
+                                "Solid Matte Light palette"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -138,7 +130,7 @@ fun SettingsAndVaultSheetContent(
                     }
                 }
 
-                // 3-Way Android System / Light / Dark Selector
+                // 2-Way Static Matte Light / Matte Dark Selector
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -148,19 +140,10 @@ fun SettingsAndVaultSheetContent(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     ThemeModeOptionPill(
-                        icon = Icons.Filled.BrightnessAuto,
-                        label = stringResource(R.string.theme_mode_system),
-                        selected = preferences.themeMode == AppThemeMode.SYSTEM,
-                        onClick = { onSelectThemeMode(AppThemeMode.SYSTEM) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("theme_mode_system_btn")
-                    )
-                    ThemeModeOptionPill(
                         icon = Icons.Filled.LightMode,
                         label = stringResource(R.string.theme_mode_light),
-                        selected = preferences.themeMode == AppThemeMode.LIGHT,
-                        onClick = { onSelectThemeMode(AppThemeMode.LIGHT) },
+                        selected = !preferences.isDarkMode,
+                        onClick = { onSetDarkMode(false) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("theme_mode_light_btn")
@@ -168,83 +151,17 @@ fun SettingsAndVaultSheetContent(
                     ThemeModeOptionPill(
                         icon = Icons.Filled.DarkMode,
                         label = stringResource(R.string.theme_mode_dark),
-                        selected = preferences.themeMode == AppThemeMode.DARK,
-                        onClick = { onSelectThemeMode(AppThemeMode.DARK) },
+                        selected = preferences.isDarkMode,
+                        onClick = { onSetDarkMode(true) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("theme_mode_dark_btn")
-                    )
-                }
-
-                // Android 12+ Material You Wallpaper Dynamic Colors toggle
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.dynamic_system_colors_title),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Material You Android System palette",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = preferences.useDynamicSystemColors,
-                            onCheckedChange = onToggleDynamicSystemColors,
-                            modifier = Modifier.testTag("toggle_dynamic_system_colors")
-                        )
-                    }
-                }
-
-                // Direct Android System Display & Theme shortcut
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = mengiSolidOutlinedButtonColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("open_android_display_settings_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.open_android_display_settings),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
             }
         }
 
         // Call Protection & Display Settings (Pop-up View & Mengitex link run natively under Android System)
-        SettingsToggleCard(
-            icon = Icons.Filled.PersonSearch,
-            title = stringResource(R.string.auto_caller_id_title),
-            subtitle = stringResource(R.string.auto_caller_id_subtitle),
-            checked = preferences.autoCallerIdLookupEnabled,
-            onCheckedChange = onToggleAutoCallerIdLookup,
-            tag = "toggle_auto_caller_id"
-        )
-
         SettingsToggleCard(
             icon = Icons.Filled.VisibilityOff,
             title = stringResource(R.string.hide_saved_caller_number_title),
@@ -451,7 +368,7 @@ private fun ThemeModeOptionPill(
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) colorScheme.primary else Color.Transparent
+        color = if (selected) colorScheme.primary else colorScheme.surfaceVariant
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),

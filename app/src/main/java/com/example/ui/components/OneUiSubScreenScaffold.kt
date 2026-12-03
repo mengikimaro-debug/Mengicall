@@ -77,7 +77,7 @@ fun OneUiSubScreenScaffold(
                             .testTag("subscreen_back_btn"),
                         shape = OneUiSquircleShape,
                         color = colorScheme.surface,
-                        shadowElevation = if (extendedColors.isDark) 0.dp else 2.dp,
+                        shadowElevation = 0.dp,
                         border = BorderStroke(0.75.dp, extendedColors.cardBorder)
                     ) {
                         Box(

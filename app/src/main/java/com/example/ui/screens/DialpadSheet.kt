@@ -9,8 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
@@ -19,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -48,13 +47,9 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PersonSearch
-import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -78,7 +73,6 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.CryptoManager
 import com.example.data.CallDirection
-import com.example.data.CallerIdMatch
 import com.example.data.ContactItem
 import com.example.ui.CallConversationGroup
 import com.example.ui.components.MengiMotion
@@ -107,9 +101,6 @@ fun PremiumDialpadContent(
     dialInput: String,
     matches: List<ContactItem>,
     callLogMatches: List<CallConversationGroup> = emptyList(),
-    dialCallerIdMatch: CallerIdMatch? = null,
-    isDialCallerIdSearching: Boolean = false,
-    onLookupDialCallerId: (String) -> Unit = {},
     onDigitClick: (String) -> Unit,
     onBackspace: () -> Unit,
     onClearAll: () -> Unit,
@@ -136,23 +127,30 @@ fun PremiumDialpadContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(colorScheme.background)
             .padding(horizontal = 20.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Upper Live Matching Zone (Call Log History + Contact T9 matches) — grows smoothly when typing
+        // Upper Live Matching Zone (Call Log History + Contact T9 matches) — 100% solid opaque
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .background(colorScheme.background),
             contentAlignment = Alignment.BottomCenter
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = callLogMatches.isNotEmpty() || extraContactMatches.isNotEmpty(),
-                enter = fadeIn(tween(180)) + scaleIn(
+                enter = expandVertically(
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)
+                ) + scaleIn(
                     initialScale = 0.96f,
                     animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
                 ),
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.97f, animationSpec = tween(140))
+                exit = shrinkVertically(animationSpec = tween(140)) + scaleOut(
+                    targetScale = 0.97f,
+                    animationSpec = tween(140)
+                )
             ) {
                 Surface(
                     modifier = Modifier
@@ -162,7 +160,7 @@ fun PremiumDialpadContent(
                     shape = RoundedCornerShape(24.dp),
                     color = colorScheme.surface,
                     tonalElevation = 0.dp,
-                    border = BorderStroke(0.75.dp, extendedColors.cardBorder)
+                    shadowElevation = 0.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -179,7 +177,7 @@ fun PremiumDialpadContent(
                                 Icon(
                                     imageVector = Icons.Filled.History,
                                     contentDescription = null,
-                                    tint = colorScheme.primary,
+                                    tint = colorScheme.onSurface,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
@@ -209,9 +207,9 @@ fun PremiumDialpadContent(
                                     onCall = { onCallMatchedHistory(group.phoneNumber, group.displayName) },
                                     modifier = Modifier
                                         .animateItem(
-                                            fadeInSpec = tween(180),
+                                            fadeInSpec = null,
                                             placementSpec = MengiMotion.itemPlacementSpring,
-                                            fadeOutSpec = tween(150)
+                                            fadeOutSpec = null
                                         )
                                         .mengiKineticCascade(
                                             index = index,
@@ -230,9 +228,9 @@ fun PremiumDialpadContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .animateItem(
-                                            fadeInSpec = tween(180),
+                                            fadeInSpec = null,
                                             placementSpec = MengiMotion.itemPlacementSpring,
-                                            fadeOutSpec = tween(150)
+                                            fadeOutSpec = null
                                         )
                                         .mengiKineticCascade(
                                             index = index,
@@ -317,145 +315,71 @@ fun PremiumDialpadContent(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = extendedColors.dialDisplaySurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
         ) {
-            Spacer(modifier = Modifier.width(44.dp))
-
-            Text(
-                text = dialInput,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = if (dialInput.length > 13) 23.sp else 30.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer {
-                        scaleX = numberPulse.value
-                        scaleY = numberPulse.value
-                    }
-                    .testTag("dialpad_display_text")
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = onBackspace,
-                        onLongClick = onClearAll
-                    )
-                    .testTag("dialpad_backspace_btn"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Backspace,
-                    contentDescription = stringResource(R.string.cd_delete_digit),
-                    tint = if (dialInput.isNotBlank()) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
-        HorizontalDivider(color = colorScheme.outlineVariant)
-
-        // Live Caller ID Preview Banner for unsaved 7+ digit numbers typed in the dialpad
-        val dialDigitsCount = remember(dialInput) { dialInput.count { it.isDigit() } }
-        val showDialCallerIdChip = dialDigitsCount >= 7 && (dialCallerIdMatch != null || isDialCallerIdSearching || matches.isEmpty())
-        AnimatedVisibility(
-            visible = showDialCallerIdChip,
-            enter = expandVertically(
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
-            ) + fadeIn(tween(150)),
-            exit = shrinkVertically(animationSpec = tween(140)) + fadeOut(tween(120))
-        ) {
-            val isSpam = dialCallerIdMatch?.isSpam == true
-            val hasName = dialCallerIdMatch?.hasIdentifiedName == true
-            val chipBg = when {
-                isSpam -> extendedColors.emergencyContainer
-                hasName -> colorScheme.primaryContainer
-                else -> colorScheme.surfaceVariant
-            }
-            val chipFg = when {
-                isSpam -> extendedColors.emergency
-                hasName -> colorScheme.onPrimaryContainer
-                else -> colorScheme.onSurfaceVariant
-            }
-            Surface(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = !isDialCallerIdSearching) { onLookupDialCallerId(dialInput) }
-                    .testTag("dialpad_caller_id_banner"),
-                shape = RoundedCornerShape(14.dp),
-                color = chipBg
+                    .height(56.dp)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                Spacer(modifier = Modifier.width(42.dp))
+
+                Text(
+                    text = dialInput,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = if (dialInput.length > 13) 23.sp else 30.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .weight(1f)
+                        .graphicsLayer {
+                            scaleX = numberPulse.value
+                            scaleY = numberPulse.value
+                        }
+                        .testTag("dialpad_display_text")
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.surfaceVariant)
+                        .combinedClickable(
+                            onClick = onBackspace,
+                            onLongClick = onClearAll
+                        )
+                        .testTag("dialpad_backspace_btn"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (isDialCallerIdSearching) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(15.dp),
-                            strokeWidth = 2.dp,
-                            color = colorScheme.primary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = when {
-                                isSpam -> Icons.Filled.ReportProblem
-                                hasName -> Icons.Filled.VerifiedUser
-                                else -> Icons.Filled.PersonSearch
-                            },
-                            contentDescription = null,
-                            tint = chipFg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Text(
-                        text = when {
-                            isDialCallerIdSearching -> "Checking MengiCall Caller ID..."
-                            hasName -> buildString {
-                                append(dialCallerIdMatch?.displayName)
-                                if (!dialCallerIdMatch?.carrierOrRegion.isNullOrBlank()) {
-                                    append(" • ")
-                                    append(dialCallerIdMatch?.carrierOrRegion)
-                                }
-                            }
-                            !dialCallerIdMatch?.carrierOrRegion.isNullOrBlank() ->
-                                "${dialCallerIdMatch?.carrierOrRegion} • Tap to check Caller ID"
-                            else -> "Tap to check Caller ID"
-                        },
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = chipFg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Backspace,
+                        contentDescription = stringResource(R.string.cd_delete_digit),
+                        tint = if (dialInput.isNotBlank()) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
         }
 
-        // Action Pills when digits are entered (smooth spring reveal)
+        // Action Pills when digits are entered (solid matte containers, zero fade)
         AnimatedVisibility(
             visible = dialInput.isNotBlank(),
             enter = expandVertically(
                 animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium)
-            ) + fadeIn(tween(160)),
-            exit = shrinkVertically(animationSpec = tween(150)) + fadeOut(tween(130))
+            ),
+            exit = shrinkVertically(animationSpec = tween(150))
         ) {
             Column {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -463,59 +387,95 @@ fun PremiumDialpadContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                FilledTonalButton(
-                    onClick = { onSaveNumberAsContact(dialInput) },
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("dialpad_save_contact_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PersonAdd,
-                        contentDescription = stringResource(R.string.save_number),
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.save_button),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                    val savePillColors = if (extendedColors.isDark) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colorScheme.primary,
+                            contentColor = Color.White
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colorScheme.surfaceVariant,
+                            contentColor = colorScheme.onSurface
+                        )
+                    }
+                    val smsPillColors = if (extendedColors.isDark) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = extendedColors.tealAccent,
+                            contentColor = Color.White
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colorScheme.surfaceVariant,
+                            contentColor = colorScheme.onSurface
+                        )
+                    }
+                    val logsPillColors = if (extendedColors.isDark) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = extendedColors.violetAccent,
+                            contentColor = Color.White
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colorScheme.surfaceVariant,
+                            contentColor = colorScheme.onSurface
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { onSaveNumberAsContact(dialInput) },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = savePillColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("dialpad_save_contact_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PersonAdd,
+                            contentDescription = stringResource(R.string.save_number),
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.save_button),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
 
-                FilledTonalButton(
-                    onClick = onMessageClick,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.testTag("dialpad_message_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Chat,
-                        contentDescription = stringResource(R.string.cd_message_contact),
-                        tint = extendedColors.messageIconBlue,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "SMS",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                    FilledTonalButton(
+                        onClick = onMessageClick,
+                        shape = RoundedCornerShape(20.dp),
+                        colors = smsPillColors,
+                        modifier = Modifier.testTag("dialpad_message_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = stringResource(R.string.cd_message_contact),
+                            tint = if (extendedColors.isDark) extendedColors.messageIconBlue else extendedColors.messageIconBlue,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "SMS",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
 
-                FilledTonalButton(
-                    onClick = { onOpenCallLogs(dialInput, dialInput) },
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.testTag("dialpad_logs_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = "View call logs",
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Logs",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                    FilledTonalButton(
+                        onClick = { onOpenCallLogs(dialInput, dialInput) },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = logsPillColors,
+                        modifier = Modifier.testTag("dialpad_logs_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = "View call logs",
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Logs",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         }
@@ -536,24 +496,25 @@ fun PremiumDialpadContent(
                         val keyInteraction = remember { MutableInteractionSource() }
                         val isKeyPressed by keyInteraction.collectIsPressedAsState()
                         val keyScale by animateFloatAsState(
-                            targetValue = if (isKeyPressed) 0.89f else 1f,
+                            targetValue = if (isKeyPressed) 0.92f else 1f,
                             animationSpec = MengiMotion.snappySpring(),
                             label = "dial_key_scale_${key.digit}"
                         )
-                        val keyTiltX by animateFloatAsState(
-                            targetValue = if (isKeyPressed) 10f else 0f,
-                            animationSpec = MengiMotion.snappySpring(),
-                            label = "dial_key_tilt_${key.digit}"
-                        )
+                        val isSymbolKey = key.digit == "*" || key.digit == "#"
+                        val normalKeyColor = if (isSymbolKey) {
+                            extendedColors.dialSymbolKeySurface
+                        } else {
+                            extendedColors.dialKeySurface
+                        }
+                        val pressedKeyColor = if (isSymbolKey) {
+                            extendedColors.dialSymbolPressedSurface
+                        } else {
+                            extendedColors.dialKeyPressedSurface
+                        }
                         val keySurfaceColor by animateColorAsState(
-                            targetValue = if (isKeyPressed) colorScheme.primaryContainer else colorScheme.surface,
+                            targetValue = if (isKeyPressed) pressedKeyColor else normalKeyColor,
                             animationSpec = tween(durationMillis = 120),
                             label = "dial_key_color_${key.digit}"
-                        )
-                        val keyBorderColor by animateColorAsState(
-                            targetValue = if (isKeyPressed) colorScheme.primary else extendedColors.cardBorder,
-                            animationSpec = tween(durationMillis = 120),
-                            label = "dial_key_border_${key.digit}"
                         )
 
                         Surface(
@@ -563,8 +524,6 @@ fun PremiumDialpadContent(
                                 .graphicsLayer {
                                     scaleX = keyScale
                                     scaleY = keyScale
-                                    rotationX = keyTiltX
-                                    cameraDistance = 12f * density
                                 }
                                 .clip(RoundedCornerShape(29.dp))
                                 .combinedClickable(
@@ -579,7 +538,8 @@ fun PremiumDialpadContent(
                                 .testTag("dial_key_${key.digit}"),
                             shape = RoundedCornerShape(29.dp),
                             color = keySurfaceColor,
-                            border = BorderStroke(if (isKeyPressed) 1.3.dp else 0.9.dp, keyBorderColor)
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -621,26 +581,28 @@ fun PremiumDialpadContent(
         ) {
             AnimatedVisibility(
                 visible = dialInput.isNotBlank(),
-                enter = fadeIn(tween(160)) + scaleIn(
+                enter = scaleIn(
                     initialScale = 0.72f,
                     animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
                 ) + expandHorizontally(),
-                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.72f) + shrinkHorizontally()
+                exit = scaleOut(targetScale = 0.72f) + shrinkHorizontally()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
+                            .background(extendedColors.incomingContainer)
                             .nextGenPressScale(pressedScale = 0.90f) { onCallWithSimSlot(0) }
                             .testTag("dialpad_call_line1_btn"),
                         contentAlignment = Alignment.Center
                     ) {
+                        val line1Tint = if (extendedColors.isDark) Color(0xFF66E09F) else extendedColors.incomingAccent
                         SimCallIconWithBadge(
                             simNumber = 1,
-                            iconTint = extendedColors.incomingAccent,
-                            badgeTextColor = extendedColors.incomingAccent,
-                            size = 26.dp,
+                            iconTint = line1Tint,
+                            badgeTextColor = line1Tint,
+                            size = 25.dp,
                             contentDescription = "Call using Line 1"
                         )
                     }
@@ -656,7 +618,8 @@ fun PremiumDialpadContent(
                     .testTag("dialpad_call_primary_btn"),
                 shape = CircleShape,
                 color = extendedColors.incomingAccent,
-                shadowElevation = 6.dp
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -670,11 +633,11 @@ fun PremiumDialpadContent(
 
             AnimatedVisibility(
                 visible = dialInput.isNotBlank(),
-                enter = fadeIn(tween(160)) + scaleIn(
+                enter = scaleIn(
                     initialScale = 0.72f,
                     animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
                 ) + expandHorizontally(),
-                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.72f) + shrinkHorizontally()
+                exit = scaleOut(targetScale = 0.72f) + shrinkHorizontally()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(modifier = Modifier.width(24.dp))
@@ -682,15 +645,17 @@ fun PremiumDialpadContent(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
+                            .background(colorScheme.surfaceVariant)
                             .nextGenPressScale(pressedScale = 0.90f) { onCallWithSimSlot(1) }
                             .testTag("dialpad_call_line2_btn"),
                         contentAlignment = Alignment.Center
                     ) {
+                        val line2Tint = if (extendedColors.isDark) Color(0xFFE4E6EB) else colorScheme.primary
                         SimCallIconWithBadge(
                             simNumber = 2,
-                            iconTint = colorScheme.primary,
-                            badgeTextColor = colorScheme.primary,
-                            size = 26.dp,
+                            iconTint = line2Tint,
+                            badgeTextColor = line2Tint,
+                            size = 25.dp,
                             contentDescription = "Call using Line 2"
                         )
                     }
@@ -726,9 +691,9 @@ private fun DialpadCallHistoryMatchRow(
             .nextGenPressScale(pressedScale = 0.965f, onClick = onOpenLogs)
             .testTag("dialpad_history_match_${group.normalizedPhone}"),
         shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surface,
+        color = colorScheme.surfaceVariant,
         tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, colorScheme.outline)
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -755,7 +720,7 @@ private fun DialpadCallHistoryMatchRow(
 
             val resolvedSimSlot = latest.simSlot ?: 0
             val simNum = if (resolvedSimSlot == 1) 2 else 1
-            val callBtnColor = if (resolvedSimSlot == 1) colorScheme.primary else extendedColors.incomingAccent
+            val callBtnColor = if (resolvedSimSlot == 1) colorScheme.onSurface else extendedColors.incomingAccent
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -807,6 +772,7 @@ private fun DialpadCallHistoryMatchRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
+                    .background(colorScheme.surface)
                     .clickable(onClick = onCall)
                     .testTag("dialpad_history_call_btn_${group.normalizedPhone}"),
                 contentAlignment = Alignment.Center

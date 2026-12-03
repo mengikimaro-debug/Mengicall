@@ -8,8 +8,8 @@ import android.os.Build
 
 /**
  * Receives Android PackageInstaller session results for MengiCall's automatic GitHub Release updates.
- * Automatically launches Android's system confirmation screen if the OS requires user confirmation,
- * or finalizes unattended self-installs on Android 12+.
+ * Hands confirmation intents to the active foreground Activity (preventing Android 10–16 Background
+ * Activity Launch blocks) and distinguishes version downgrade vs signing certificate mismatch.
  */
 class AppUpdateInstallReceiver : BroadcastReceiver() {
 
@@ -28,17 +28,21 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
-                val launched = if (confirmIntent != null) {
-                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    runCatching {
-                        context.startActivity(confirmIntent)
-                        true
-                    }.getOrDefault(false)
-                } else {
-                    false
-                }
-
-                if (!launched && !apkPath.isNullOrBlank()) {
+                if (confirmIntent != null) {
+                    if (GitHubAppUpdater.isForegroundUiActive) {
+                        // Foreground Activity launches this immediately (100% immune to Android 14/15/16 BAL blocks)
+                        GitHubAppUpdater.onPendingUserAction(confirmIntent, apkPath)
+                    } else {
+                        confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        val launched = runCatching {
+                            context.startActivity(confirmIntent)
+                            true
+                        }.getOrDefault(false)
+                        if (!launched) {
+                            GitHubAppUpdater.onPendingUserAction(confirmIntent, apkPath)
+                        }
+                    }
+                } else if (!apkPath.isNullOrBlank()) {
                     GitHubAppUpdater.launchSystemPackageInstaller(context, java.io.File(apkPath))
                 }
             }
@@ -56,10 +60,15 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
             }
 
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
-                GitHubAppUpdater.onInstallFailed(
-                    "Toleo la zamani kwenye simu lilitumia saini ya muda (Old build signature conflict). " +
-                        "Ondoa toleo la zamani mara hii moja tu; kuanzia toleo hili jipya updates zote zitaingia moja kwa moja bila kufuta app."
-                )
+                val upper = statusMessage.uppercase()
+                val msg = if (upper.contains("DOWNGRADE")) {
+                    "Toleo hili lina Build Code ndogo kuliko lililopo kwenye simu (Version downgrade). " +
+                        "Weka toleo lenye namba kubwa zaidi ya toleo."
+                } else {
+                    "Toleo la zamani kwenye simu lilitumia saini tofauti ya APK (Signing key conflict). " +
+                        "Ondoa app ya zamani mara hii moja tu kisha weka toleo hili; baada ya hapo updates zote zijazo kutoka chanzo kimoja zitaingia moja kwa moja bila kufuta app."
+                }
+                GitHubAppUpdater.onInstallFailed(msg)
             }
 
             PackageInstaller.STATUS_FAILURE_STORAGE -> {

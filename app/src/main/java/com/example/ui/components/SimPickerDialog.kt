@@ -85,7 +85,8 @@ fun SimPickerDialog(
                 .testTag("sim_picker_dialog"),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 12.dp,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
             border = BorderStroke(0.75.dp, extendedColors.cardBorder)
         ) {
             Column(
@@ -170,7 +171,7 @@ fun SimPickerDialog(
                         val accent = if (sim.slotIndex == 0) {
                             extendedColors.incomingAccent
                         } else {
-                            PhoneBlueLight
+                            if (extendedColors.isDark) Color(0xFFE4E6EB) else PhoneBlueLight
                         }
 
                         Column(
