@@ -18,6 +18,10 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.telecom.CallNotificationActionReceiver
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
  * Android System Call Notification Manager.
@@ -35,8 +39,49 @@ object CallNotificationManager {
     const val CHANNEL_INCOMING_CALLS = "mengicall_incoming_calls_v2"
     const val CHANNEL_CALL_FOREGROUND_SILENT = "mengicall_call_foreground_silent_v1"
     const val CHANNEL_ACTIVE_CALL = "mengicall_active_call_v2"
+    const val CHANNEL_MISSED_CALLS = "mengicall_missed_calls_v1"
 
     const val NOTIFICATION_ID_CALL = 4101
+    private const val NOTIFICATION_ID_MISSED_BASE = 4200
+    private const val MISSED_DEDUP_WINDOW_MS = 6_000L
+
+    private val missedCountsByKey = ConcurrentHashMap<String, Int>()
+    private val lastMissedAtByKey = ConcurrentHashMap<String, Long>()
+    private val activeMissedNotificationIds = CopyOnWriteArraySet<Int>()
+    private val hideSavedCallerNumber = AtomicBoolean(false)
+
+    fun setHideSavedCallerNumber(enabled: Boolean) {
+        hideSavedCallerNumber.set(enabled)
+    }
+
+    fun isHideSavedCallerNumberEnabled(): Boolean = hideSavedCallerNumber.get()
+
+    /**
+     * Returns true when the user has enabled hiding saved numbers during calls AND [callerName]
+     * is a genuine saved contact name distinct from the raw [phoneNumber].
+     * Unsaved numbers always continue to show their phone number.
+     */
+    fun shouldHideCallerNumber(
+        hideSetting: Boolean,
+        callerName: String,
+        phoneNumber: String,
+        isSavedContact: Boolean = true
+    ): Boolean {
+        if (!hideSetting || !isSavedContact) return false
+        val cleanName = callerName.trim()
+        val cleanPhone = phoneNumber.trim()
+        if (cleanName.isBlank() || cleanPhone.isBlank()) return false
+        if (cleanName.equals("Unknown Number", ignoreCase = true) ||
+            cleanName.equals("Unknown Caller", ignoreCase = true) ||
+            cleanName.equals("Incoming Call", ignoreCase = true) ||
+            cleanName.equals("Conference Call", ignoreCase = true)
+        ) return false
+        if (cleanName == cleanPhone) return false
+        val normName = CryptoManager.normalizePhone(cleanName)
+        val normPhone = CryptoManager.normalizePhone(cleanPhone)
+        if (normName.isNotBlank() && normPhone.isNotBlank() && normName == normPhone) return false
+        return true
+    }
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -87,9 +132,33 @@ object CallNotificationManager {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
 
+            val missedSoundUri = runCatching {
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            }.getOrNull()
+            val missedSoundAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
+            val missedChannel = NotificationChannel(
+                CHANNEL_MISSED_CALLS,
+                context.getString(R.string.channel_missed_calls),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Missed call alerts with quick Call Back and Message actions"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0L, 180L, 110L, 180L)
+                if (missedSoundUri != null) {
+                    setSound(missedSoundUri, missedSoundAttrs)
+                }
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+
             manager.createNotificationChannel(incomingChannel)
             manager.createNotificationChannel(silentForegroundChannel)
             manager.createNotificationChannel(activeChannel)
+            manager.createNotificationChannel(missedChannel)
         }
     }
 
@@ -145,7 +214,9 @@ object CallNotificationManager {
         callerName: String,
         phoneNumber: String,
         simSlotLabel: String = "Line 1",
-        useFullScreenIntent: Boolean = false
+        useFullScreenIntent: Boolean = false,
+        isSavedContact: Boolean = true,
+        callerBadge: String = ""
     ): Notification {
         ensureChannels(context)
         val contentPending = createOpenCallPendingIntent(context, 100)
@@ -161,15 +232,31 @@ object CallNotificationManager {
         )
 
         val displayTitle = callerName.ifBlank { phoneNumber.ifBlank { "Incoming Call" } }
+        val hideNumber = shouldHideCallerNumber(
+            hideSetting = hideSavedCallerNumber.get(),
+            callerName = displayTitle,
+            phoneNumber = phoneNumber,
+            isSavedContact = isSavedContact
+        )
         val callerPerson = Person.Builder()
             .setName(displayTitle)
             .setImportant(true)
             .build()
 
+        val contentSubtitle = buildString {
+            append(if (callerBadge.isNotBlank()) callerBadge else "Incoming call")
+            append(" • ")
+            append(simSlotLabel)
+            if (!hideNumber && phoneNumber.isNotBlank() && displayTitle != phoneNumber) {
+                append(" • ")
+                append(phoneNumber)
+            }
+        }
+
         val builder = NotificationCompat.Builder(context, CHANNEL_INCOMING_CALLS)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(displayTitle)
-            .setContentText("Incoming call • $simSlotLabel • $phoneNumber")
+            .setContentText(contentSubtitle)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -378,7 +465,9 @@ object CallNotificationManager {
         callerName: String,
         phoneNumber: String,
         simSlotLabel: String = "Line 1",
-        useFullScreenIntent: Boolean = false
+        useFullScreenIntent: Boolean = false,
+        isSavedContact: Boolean = true,
+        callerBadge: String = ""
     ) {
         if (!canPostNotifications(context)) return
         val notification = buildIncomingCallNotification(
@@ -386,7 +475,9 @@ object CallNotificationManager {
             callerName = callerName,
             phoneNumber = phoneNumber,
             simSlotLabel = simSlotLabel,
-            useFullScreenIntent = useFullScreenIntent
+            useFullScreenIntent = useFullScreenIntent,
+            isSavedContact = isSavedContact,
+            callerBadge = callerBadge
         )
         notifyCall(context, notification)
     }
@@ -444,6 +535,197 @@ object CallNotificationManager {
     fun dismissCallNotification(context: Context) {
         try {
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_CALL)
+        } catch (_: Throwable) {
+            // Ignore
+        }
+    }
+
+    private fun missedNotificationKey(phoneNumber: String): String {
+        val norm = CryptoManager.normalizePhone(phoneNumber)
+        return norm.ifBlank { phoneNumber.trim().ifBlank { "unknown_missed" } }
+    }
+
+    private fun missedNotificationIdForKey(key: String): Int {
+        return NOTIFICATION_ID_MISSED_BASE + (abs(key.hashCode()) % 500)
+    }
+
+    /**
+     * Posts a native Android Missed Call notification in the system notification bar with
+     * one-tap Call Back and Message actions, and opens the Recents tab when tapped.
+     *
+     * Deduplicates back-to-back calls (e.g., InCallService DISCONNECTED + Telecom
+     * ACTION_SHOW_MISSED_CALLS_NOTIFICATION or async contact-name updates) within
+     * [MISSED_DEDUP_WINDOW_MS] so it updates cleanly without double-buzzing.
+     */
+    fun showMissedCallNotification(
+        context: Context,
+        callerName: String,
+        phoneNumber: String,
+        simSlotLabel: String? = null,
+        explicitCount: Int? = null,
+        isSilentUpdate: Boolean = false,
+        timestampMs: Long = System.currentTimeMillis(),
+        isSavedContact: Boolean = true
+    ) {
+        val appContext = context.applicationContext
+        ensureChannels(appContext)
+        if (!canPostNotifications(appContext)) return
+
+        val cleanPhone = phoneNumber.trim()
+        val key = missedNotificationKey(cleanPhone)
+        val notifId = missedNotificationIdForKey(key)
+        val now = System.currentTimeMillis()
+        val lastPostedAt = lastMissedAtByKey[key] ?: 0L
+        val isDuplicateBurst = (now - lastPostedAt) in 1L..MISSED_DEDUP_WINDOW_MS
+
+        val resolvedCount = when {
+            isSilentUpdate -> (missedCountsByKey[key] ?: explicitCount ?: 1).coerceAtLeast(1)
+            explicitCount != null && explicitCount > 0 -> {
+                val existing = missedCountsByKey[key] ?: 0
+                if (isDuplicateBurst) maxOf(existing, explicitCount) else explicitCount
+            }
+            isDuplicateBurst -> (missedCountsByKey[key] ?: 1).coerceAtLeast(1)
+            else -> ((missedCountsByKey[key] ?: 0) + 1).coerceAtLeast(1)
+        }
+        missedCountsByKey[key] = resolvedCount
+        if (!isSilentUpdate) {
+            lastMissedAtByKey[key] = now
+        }
+
+        val displayTitle = callerName.trim().ifBlank {
+            cleanPhone.ifBlank { "Unknown Caller" }
+        }
+        val titleText = if (resolvedCount > 1) {
+            "$resolvedCount missed calls"
+        } else {
+            "Missed call"
+        }
+        val hideNumber = shouldHideCallerNumber(
+            hideSetting = hideSavedCallerNumber.get(),
+            callerName = displayTitle,
+            phoneNumber = cleanPhone,
+            isSavedContact = isSavedContact
+        )
+        val bodyText = buildString {
+            append(displayTitle)
+            if (!hideNumber && cleanPhone.isNotBlank() && displayTitle != cleanPhone) {
+                append(" • ")
+                append(cleanPhone)
+            }
+            if (!simSlotLabel.isNullOrBlank()) {
+                append(" • ")
+                append(simSlotLabel)
+            }
+        }
+
+        val openRecentsIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            putExtra(MainActivity.EXTRA_OPEN_RECENTS_TAB, true)
+        }
+        val contentPending = PendingIntent.getActivity(
+            appContext,
+            notifId,
+            openRecentsIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_MISSED_CALLS)
+            .setSmallIcon(android.R.drawable.stat_notify_missed_call)
+            .setContentTitle(titleText)
+            .setContentText(bodyText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(timestampMs)
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setOnlyAlertOnce(isSilentUpdate || isDuplicateBurst)
+            .setNumber(resolvedCount)
+            .setContentIntent(contentPending)
+
+        if (isSilentUpdate || isDuplicateBurst) {
+            builder.setSilent(true)
+        }
+
+        if (cleanPhone.isNotBlank() && cleanPhone != "Unknown Number") {
+            val callBackIntent = Intent(appContext, CallNotificationActionReceiver::class.java).apply {
+                action = CallNotificationActionReceiver.ACTION_CALL_BACK_MISSED
+                putExtra(CallNotificationActionReceiver.EXTRA_PHONE_NUMBER, cleanPhone)
+                putExtra(CallNotificationActionReceiver.EXTRA_CALLER_NAME, displayTitle)
+                putExtra(CallNotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId)
+            }
+            val callBackPending = PendingIntent.getBroadcast(
+                appContext,
+                notifId * 10 + 1,
+                callBackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.sym_action_call,
+                "Call back",
+                callBackPending
+            )
+
+            val messageIntent = Intent(appContext, CallNotificationActionReceiver::class.java).apply {
+                action = CallNotificationActionReceiver.ACTION_MESSAGE_MISSED
+                putExtra(CallNotificationActionReceiver.EXTRA_PHONE_NUMBER, cleanPhone)
+                putExtra(CallNotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId)
+            }
+            val messagePending = PendingIntent.getBroadcast(
+                appContext,
+                notifId * 10 + 2,
+                messageIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.sym_action_chat,
+                "Message",
+                messagePending
+            )
+        }
+
+        try {
+            NotificationManagerCompat.from(appContext).notify(notifId, builder.build())
+            activeMissedNotificationIds.add(notifId)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS revoked
+        }
+    }
+
+    /**
+     * Dismisses a specific missed-call notification by phone/ID or clears all active missed-call
+     * notifications (e.g., when the user opens the Recents tab).
+     */
+    fun dismissMissedCallNotifications(
+        context: Context,
+        phoneNumber: String? = null,
+        notificationId: Int? = null
+    ) {
+        val manager = NotificationManagerCompat.from(context.applicationContext)
+        try {
+            if (notificationId != null && notificationId >= NOTIFICATION_ID_MISSED_BASE) {
+                manager.cancel(notificationId)
+                activeMissedNotificationIds.remove(notificationId)
+            }
+            if (!phoneNumber.isNullOrBlank()) {
+                val key = missedNotificationKey(phoneNumber)
+                val id = missedNotificationIdForKey(key)
+                manager.cancel(id)
+                activeMissedNotificationIds.remove(id)
+                missedCountsByKey.remove(key)
+                lastMissedAtByKey.remove(key)
+            } else if (notificationId == null) {
+                activeMissedNotificationIds.forEach { id ->
+                    manager.cancel(id)
+                }
+                activeMissedNotificationIds.clear()
+                missedCountsByKey.clear()
+                lastMissedAtByKey.clear()
+            }
         } catch (_: Throwable) {
             // Ignore
         }

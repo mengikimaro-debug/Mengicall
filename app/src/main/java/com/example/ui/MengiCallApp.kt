@@ -86,6 +86,7 @@ import com.example.R
 import com.example.core.AndroidAuthorityManager
 import com.example.core.AppUpdateState
 import com.example.core.AuthorityActionType
+import com.example.core.CallNotificationManager
 import com.example.core.CryptoManager
 import com.example.core.GitHubAppUpdater
 import com.example.core.HapticVibrationManager
@@ -113,6 +114,7 @@ import com.example.ui.screens.BackupRestoreSheetContent
 import com.example.ui.screens.CallAnalyticsDashboardScreen
 import com.example.ui.screens.CallerDetailTarget
 import com.example.ui.screens.CallerHistoryDetailSheetContent
+import com.example.ui.screens.CallerIdLookupScreenContent
 import com.example.ui.screens.ContactEditorDialog
 import com.example.ui.screens.ContactsScreen
 import com.example.ui.screens.FavoritesSheetContent
@@ -129,7 +131,8 @@ import kotlin.math.abs
 @Composable
 fun MengiCallApp(
     viewModel: MengiCallViewModel,
-    initialDialNumber: String? = null
+    initialDialNumber: String? = null,
+    openRecentsRequestToken: Long = 0L
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -158,6 +161,7 @@ fun MengiCallApp(
     val cloudBackups by viewModel.cloudBackups.collectAsStateWithLifecycle()
     val isBackupBusy by viewModel.isBackupBusy.collectAsStateWithLifecycle()
     val lastBackupMessage by viewModel.lastBackupMessage.collectAsStateWithLifecycle()
+    val needsAddGoogleAccount by viewModel.needsAddGoogleAccount.collectAsStateWithLifecycle()
     val allCombinedCalls by viewModel.allCombinedCallLogs.collectAsStateWithLifecycle()
     val callCountsByNormalizedPhone by viewModel.callCountsByNormalizedPhone.collectAsStateWithLifecycle()
     val whatsAppPresenceMap by viewModel.whatsAppPresenceMap.collectAsStateWithLifecycle()
@@ -167,6 +171,12 @@ fun MengiCallApp(
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val canInstallUpdates by viewModel.canInstallUpdates.collectAsStateWithLifecycle()
     val authoritySnapshot by viewModel.authoritySnapshot.collectAsStateWithLifecycle()
+    val callerIdDirectory by viewModel.callerIdDirectory.collectAsStateWithLifecycle()
+    val callerIdLookupQuery by viewModel.callerIdLookupQuery.collectAsStateWithLifecycle()
+    val callerIdLookupResult by viewModel.callerIdLookupResult.collectAsStateWithLifecycle()
+    val isCallerIdSearching by viewModel.isCallerIdSearching.collectAsStateWithLifecycle()
+    val dialCallerIdMatch by viewModel.dialCallerIdMatch.collectAsStateWithLifecycle()
+    val isDialCallerIdSearching by viewModel.isDialCallerIdSearching.collectAsStateWithLifecycle()
     val effectiveGithubRepo = remember(prefs.githubRepo) {
         GitHubAppUpdater.resolveEffectiveRepo(prefs.githubRepo)
     }
@@ -297,6 +307,13 @@ fun MengiCallApp(
         }
     }
 
+    // Silently reconnect previously authorized Google account for returning users (never interrupts calls)
+    LaunchedEffect(Unit) {
+        if (activeCall == null) {
+            viewModel.trySilentGoogleSignIn(context)
+        }
+    }
+
     fun toggleOptionsPopup() {
         HapticVibrationManager.vibrateTabSlide(context)
         showOptionsPopup = !showOptionsPopup
@@ -329,6 +346,16 @@ fun MengiCallApp(
         }
     }
 
+    LaunchedEffect(openRecentsRequestToken) {
+        if (openRecentsRequestToken > 0L) {
+            showOptionsPopup = false
+            viewModel.navigateBackToMain()
+            viewModel.refreshDeviceData()
+            CallNotificationManager.dismissMissedCallNotifications(context)
+            pagerState.animateScrollToPage(1)
+        }
+    }
+
     LaunchedEffect(statusBanner) {
         statusBanner?.let { message ->
             snackbarHostState.showSnackbar(message)
@@ -338,6 +365,9 @@ fun MengiCallApp(
 
     LaunchedEffect(pagerState.settledPage) {
         HapticVibrationManager.vibrateTabSlide(context)
+        if (pagerState.settledPage == 1) {
+            CallNotificationManager.dismissMissedCallNotifications(context)
+        }
     }
 
     val effectiveDarkTheme = resolveEffectiveDarkTheme(prefs.themeMode)
@@ -440,6 +470,9 @@ fun MengiCallApp(
                                 dialInput = dialInput,
                                 matches = dialMatches,
                                 callLogMatches = dialCallLogMatches,
+                                dialCallerIdMatch = dialCallerIdMatch,
+                                isDialCallerIdSearching = isDialCallerIdSearching,
+                                onLookupDialCallerId = viewModel::lookupDialInputCallerId,
                                 onDigitClick = viewModel::appendDialDigit,
                                 onBackspace = viewModel::backspaceDialDigit,
                                 onClearAll = viewModel::clearDialInput,
@@ -554,6 +587,7 @@ fun MengiCallApp(
                 hasPendingUpdate = hasPendingUpdate,
                 onDismiss = { showOptionsPopup = false },
                 onOpenFavorites = { viewModel.navigateTo(AppDestination.FAVORITES) },
+                onOpenCallerId = { viewModel.navigateTo(AppDestination.CALLER_ID) },
                 onOpenAnalytics = { viewModel.navigateTo(AppDestination.ANALYTICS) },
                 onOpenBackupHub = { viewModel.navigateTo(AppDestination.BACKUP) },
                 onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
@@ -595,6 +629,8 @@ fun MengiCallApp(
                         onToggleAutoBlockUnknown = viewModel::setAutoBlockUnknown,
                         onToggleAutoBlockFiveCalls = viewModel::setAutoBlockFiveCallsEnabled,
                         onToggleScreenShield = viewModel::setScreenShieldEnabled,
+                        onToggleHideSavedCallerNumber = viewModel::setHideSavedCallerNumberInCalls,
+                        onToggleAutoCallerIdLookup = viewModel::setAutoCallerIdLookupEnabled,
                         onBlockManualNumber = { num -> viewModel.blockNumber(num) },
                         onUnblockNumber = viewModel::unblockNumber
                     )
@@ -615,7 +651,10 @@ fun MengiCallApp(
                         cloudBackups = cloudBackups,
                         isBusy = isBackupBusy,
                         lastBackupMessage = lastBackupMessage,
+                        needsAddGoogleAccount = needsAddGoogleAccount,
                         onGoogleSignIn = { viewModel.signInWithGoogleForBackup(context) },
+                        onSwitchGoogleAccount = { viewModel.switchGoogleAccountForBackup(context) },
+                        onAddGoogleAccountOnDevice = { viewModel.openAddGoogleAccountOnDevice(context) },
                         onGoogleSignOut = { viewModel.signOutGoogleBackup(context) },
                         onBackupToCloud = { label -> viewModel.uploadVaultBackupToCloud(label) },
                         onRestoreFromCloud = { snap -> viewModel.restoreFromCloudBackup(snap) },
@@ -698,6 +737,55 @@ fun MengiCallApp(
                 }
             }
 
+            AnimatedVisibility(
+                visible = activeDestination == AppDestination.CALLER_ID,
+                enter = subScreenEnter,
+                exit = subScreenExit
+            ) {
+                OneUiSubScreenScaffold(
+                    title = stringResource(R.string.caller_id_title),
+                    onBack = viewModel::navigateBackToMain
+                ) {
+                    CallerIdLookupScreenContent(
+                        query = callerIdLookupQuery,
+                        lookupResult = callerIdLookupResult,
+                        isSearching = isCallerIdSearching,
+                        isAuthBusy = isBackupBusy,
+                        authStatusMessage = lastBackupMessage,
+                        needsAddGoogleAccount = needsAddGoogleAccount,
+                        autoCallerIdEnabled = prefs.autoCallerIdLookupEnabled,
+                        cloudUser = cloudUser,
+                        knownCallers = callerIdDirectory,
+                        onQueryChange = viewModel::updateCallerIdLookupQuery,
+                        onSearchNumber = { num -> viewModel.lookupPhoneNumberCallerId(num) },
+                        onToggleAutoCallerId = viewModel::setAutoCallerIdLookupEnabled,
+                        onSignInGoogle = { viewModel.signInWithGoogleForBackup(context) },
+                        onSwitchGoogleAccount = { viewModel.switchGoogleAccountForBackup(context) },
+                        onAddGoogleAccountOnDevice = { viewModel.openAddGoogleAccountOnDevice(context) },
+                        onIdentifyCaller = { phone, name, cat, spam ->
+                            viewModel.identifyUnknownCaller(phone, name, cat, spam)
+                        },
+                        onCallNumber = { phone, name ->
+                            viewModel.navigateBackToMain()
+                            viewModel.initiateCall(phone, name)
+                        },
+                        onMessageNumber = { phone ->
+                            viewModel.openSystemSmsDirectly(
+                                phoneNumber = phone,
+                                launchContext = context
+                            )
+                        },
+                        onSaveAsContact = { phone ->
+                            editingContact = null
+                            editorPrefilledPhone = phone
+                            editorDefaultEmergency = false
+                            editorDefaultFavorite = false
+                            showContactEditor = true
+                        }
+                    )
+                }
+            }
+
             // Full-Screen Call History Analytics Dashboard
             AnimatedVisibility(
                 visible = activeDestination == AppDestination.ANALYTICS,
@@ -727,8 +815,8 @@ fun MengiCallApp(
 
             // Zero opening splash animation — MengiCall opens directly into the Phone workspace.
 
-            // Enrich activeCall with live matched contact names from allContacts (Vault + Device Phonebook)
-            val resolvedActiveCall = remember(activeCall, allContacts) {
+            // Enrich activeCall with live matched contact names + Multi-Layer Caller ID directory
+            val resolvedActiveCall = remember(activeCall, allContacts, callerIdDirectory) {
                 activeCall?.let { rawSession ->
                     val contactMap = buildMap {
                         allContacts.forEach { c ->
@@ -741,8 +829,16 @@ fun MengiCallApp(
                         }
                     }
                     val primaryNorm = CryptoManager.normalizePhone(rawSession.phoneNumber)
-                    val matchedPrimaryName = if (!rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
+                    val savedPrimaryName = if (!rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
                         contactMap[primaryNorm]
+                    } else null
+                    val callerIdMeta = if (savedPrimaryName == null && !rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
+                        callerIdDirectory[primaryNorm]
+                    } else null
+                    val isSaved = savedPrimaryName != null || rawSession.isSavedContact
+                    val matchedPrimaryName = if (!rawSession.isConferenceActive && primaryNorm.isNotBlank()) {
+                        savedPrimaryName
+                            ?: callerIdMeta?.takeIf { it.hasIdentifiedName }?.displayName
                             ?: rawSession.callerName.takeIf {
                                 it.isNotBlank() && CryptoManager.normalizePhone(it) != primaryNorm
                             }
@@ -750,10 +846,22 @@ fun MengiCallApp(
                     } else {
                         rawSession.callerName
                     }
+                    val resolvedBadge = when {
+                        isSaved -> ""
+                        callerIdMeta?.isSpam == true || rawSession.isSpamCaller -> "Spam / Scam"
+                        callerIdMeta?.hasIdentifiedName == true -> callerIdMeta.source.badgeLabel
+                        else -> rawSession.callerIdBadge
+                    }
+                    val resolvedCarrier = when {
+                        isSaved -> ""
+                        !callerIdMeta?.carrierOrRegion.isNullOrBlank() -> callerIdMeta!!.carrierOrRegion
+                        else -> rawSession.callerCarrierRegion
+                    }
                     val enrichedParticipants = rawSession.participants.map { p ->
                         val pNorm = CryptoManager.normalizePhone(p.phoneNumber)
                         val pName = if (pNorm.isNotBlank()) {
                             contactMap[pNorm]
+                                ?: callerIdDirectory[pNorm]?.takeIf { it.hasIdentifiedName }?.displayName
                                 ?: p.displayName.takeIf {
                                     it.isNotBlank() && CryptoManager.normalizePhone(it) != pNorm
                                 }
@@ -765,7 +873,11 @@ fun MengiCallApp(
                     }
                     rawSession.copy(
                         callerName = matchedPrimaryName,
-                        participants = enrichedParticipants
+                        participants = enrichedParticipants,
+                        isSavedContact = isSaved,
+                        callerIdBadge = resolvedBadge,
+                        callerCarrierRegion = resolvedCarrier,
+                        isSpamCaller = !isSaved && (callerIdMeta?.isSpam == true || rawSession.isSpamCaller)
                     )
                 }
             }
@@ -784,6 +896,7 @@ fun MengiCallApp(
                 resolvedActiveCall?.let { session ->
                     com.example.ui.components.PopupCallOverlayCard(
                         session = session,
+                        hideSavedNumberOnCall = prefs.hideSavedCallerNumberInCalls,
                         onAnswerPopup = { CallSessionController.answerCall(context, keepPopupIfPopup = true) },
                         onHangUp = { CallSessionController.endOrRejectCall(context) },
                         onToggleMute = { CallSessionController.toggleMute(context) },
@@ -813,6 +926,7 @@ fun MengiCallApp(
                     FullScreenCallOverlay(
                         session = session,
                         contacts = allContacts,
+                        hideSavedNumberOnCall = prefs.hideSavedCallerNumberInCalls,
                         onAnswer = { CallSessionController.answerCall(context, keepPopupIfPopup = false) },
                         onHangUp = { CallSessionController.endOrRejectCall(context) },
                         onToggleMute = { CallSessionController.toggleMute(context) },
@@ -890,6 +1004,7 @@ fun MengiCallApp(
             val convWhatsAppPresence = allTargetNormalized.firstNotNullOfOrNull {
                 whatsAppPresenceMap[it]
             } ?: WhatsAppPresence()
+            val convCallerIdMatch = if (matchedContact == null) callerIdDirectory[targetNormalized] else null
 
             CallConversationPopupDialog(
                 target = convTarget,
@@ -898,6 +1013,12 @@ fun MengiCallApp(
                 blockedEntry = blockedEntry,
                 simLines = simLines,
                 whatsAppPresence = convWhatsAppPresence,
+                callerIdMatch = convCallerIdMatch,
+                isLookingUpCallerId = isCallerIdSearching,
+                onLookupCallerId = { phone -> viewModel.lookupPhoneNumberCallerId(phone) },
+                onIdentifyCaller = { phone, name, category, markAsSpam ->
+                    viewModel.identifyUnknownCaller(phone, name, category, markAsSpam)
+                },
                 onCallNumber = { phone, name, slot ->
                     viewModel.initiateCall(phone, name, explicitSimSlot = slot)
                 },
@@ -1206,78 +1327,128 @@ private fun LiveAutoUpdateStatusStrip(
     onAllowInstallPermission: () -> Unit
 ) {
     val label = when (updateState) {
-        is AppUpdateState.Downloading -> "Updating ${updateState.release.tagName} • ${updateState.progressPercent}%"
+        is AppUpdateState.Downloading -> "Downloading ${updateState.release.tagName}"
         is AppUpdateState.Verifying -> "Verifying ${updateState.release.tagName}..."
         is AppUpdateState.Installing -> "Installing ${updateState.release.tagName}..."
-        is AppUpdateState.PermissionRequired -> "Tap to allow auto-install (${updateState.release.tagName})"
-        is AppUpdateState.UpdateAvailable -> "New release ${updateState.release.tagName} available"
+        is AppUpdateState.PermissionRequired -> "Allow auto-install for ${updateState.release.tagName}"
+        is AppUpdateState.UpdateAvailable -> "New update ${updateState.release.tagName} ready"
         else -> null
-    } ?: return
+    }
 
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
-    val accent = extendedColors.messageIconBlue
+    val accent = when (updateState) {
+        is AppUpdateState.PermissionRequired -> colorScheme.tertiary
+        else -> extendedColors.messageIconBlue
+    }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable {
-                if (updateState is AppUpdateState.PermissionRequired) {
-                    onAllowInstallPermission()
-                } else {
-                    onOpenUpdates()
-                }
-            }
-            .testTag("live_auto_update_strip"),
-        shape = RoundedCornerShape(18.dp),
-        color = colorScheme.primaryContainer,
-        border = BorderStroke(1.dp, extendedColors.cardBorder)
+    val badgeText = when (updateState) {
+        is AppUpdateState.Downloading -> "${updateState.progressPercent}%"
+        is AppUpdateState.PermissionRequired -> "Allow"
+        is AppUpdateState.UpdateAvailable -> "Update"
+        is AppUpdateState.Verifying -> "Verify"
+        is AppUpdateState.Installing -> "Install"
+        else -> ""
+    }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = (updateState as? AppUpdateState.Downloading)
+            ?.let { (it.progressPercent / 100f).coerceIn(0f, 1f) } ?: 0f,
+        animationSpec = MengiMotion.spatialSpring(),
+        label = "strip_update_progress"
+    )
+
+    AnimatedVisibility(
+        visible = label != null,
+        enter = expandVertically(MengiMotion.spatialSpring()) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        if (label != null) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .nextGenPressScale {
+                        if (updateState is AppUpdateState.PermissionRequired) {
+                            onAllowInstallPermission()
+                        } else {
+                            onOpenUpdates()
+                        }
+                    }
+                    .testTag("live_auto_update_strip"),
+                shape = RoundedCornerShape(20.dp),
+                color = colorScheme.surface,
+                shadowElevation = if (extendedColors.isDark) 4.dp else 2.dp,
+                border = BorderStroke(1.dp, accent.copy(alpha = if (extendedColors.isDark) 0.40f else 0.28f))
             ) {
-                Icon(
-                    imageVector = Icons.Filled.SystemUpdate,
-                    contentDescription = stringResource(R.string.app_updates_title),
-                    tint = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(19.dp)
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (updateState is AppUpdateState.Downloading) {
-                LinearProgressIndicator(
-                    progress = { (updateState.progressPercent / 100f).coerceIn(0f, 1f) },
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(99.dp)),
-                    color = accent,
-                    trackColor = accent.copy(alpha = 0.18f)
-                )
-            } else if (updateState is AppUpdateState.Verifying || updateState is AppUpdateState.Installing) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(99.dp)),
-                    color = accent,
-                    trackColor = accent.copy(alpha = 0.18f)
-                )
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(accent.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SystemUpdate,
+                                contentDescription = stringResource(R.string.app_updates_title),
+                                tint = accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (badgeText.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = accent.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f)
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (updateState is AppUpdateState.Downloading) {
+                        LinearProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(99.dp)),
+                            color = accent,
+                            trackColor = accent.copy(alpha = 0.16f)
+                        )
+                    } else if (updateState is AppUpdateState.Verifying || updateState is AppUpdateState.Installing) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(99.dp)),
+                            color = accent,
+                            trackColor = accent.copy(alpha = 0.16f)
+                        )
+                    }
+                }
             }
         }
     }

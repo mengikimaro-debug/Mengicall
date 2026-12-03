@@ -60,6 +60,8 @@
     <string name="auto_block_title">Block Unknown Numbers</string>
     <string name="auto_block_5_title">5-Call Auto-Block (3h)</string>
     <string name="screen_shield_title">Block Screenshots</string>
+    <string name="hide_saved_caller_number_title">Hide Saved Number on Calls</string>
+    <string name="hide_saved_caller_number_subtitle">Show only the saved contact name on incoming &amp; outgoing calls</string>
     <string name="vibration_title">Vibration</string>
     <string name="popup_mode_title">Keep Calls in Pop-up</string>
     <string name="message_popup_view_title">Messages in Pop-up View</string>
@@ -77,6 +79,7 @@
     <!-- Notification Channels -->
     <string name="channel_incoming_calls">Incoming Calls</string>
     <string name="channel_active_calls">Active Call</string>
+    <string name="channel_missed_calls">Missed Calls</string>
     <string name="channel_private_messages">Messages</string>
 
     <!-- Accessibility Content Descriptions -->
@@ -90,7 +93,11 @@
     <string name="cd_delete_recording">Delete recording</string>
     <string name="cd_open_backup">Backup and restore</string>
 
-    <!-- Backup, Analytics & Updates -->
+    <!-- Backup, Analytics, Caller ID & Updates -->
+    <string name="caller_id_title">Caller ID</string>
+    <string name="caller_id_lookup_hint">Enter phone number to identify</string>
+    <string name="auto_caller_id_title">Live Caller ID Lookup</string>
+    <string name="auto_caller_id_subtitle">Identify unsaved numbers automatically during calls and in Recents</string>
     <string name="backup_hub_title">Backup &amp; Restore</string>
     <string name="analytics_title">Call Analytics</string>
     <string name="app_updates_title">App Updates</string>

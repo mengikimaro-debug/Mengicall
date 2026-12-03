@@ -19,6 +19,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
+    function isValidPhoneHash(hashId) {
+      return hashId is string && hashId.size() == 64 && hashId.matches('^[a-fA-F0-9]{64}$');
+    }
+
     function isValidString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -65,6 +69,46 @@ service cloud.firestore {
         && isValidTimestamp(data.updatedAt);
     }
 
+    function requiredCallerIdKeys() {
+      return [
+        'phoneHash',
+        'displayName',
+        'category',
+        'spamScore',
+        'reportCount',
+        'contributorUid',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function allowedCallerIdKeys() {
+      return [
+        'phoneHash',
+        'displayName',
+        'category',
+        'carrierOrRegion',
+        'spamScore',
+        'reportCount',
+        'contributorUid',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function isValidCallerIdEntry(data, phoneHash) {
+      return isValidPhoneHash(data.phoneHash)
+        && data.phoneHash == phoneHash
+        && isValidString(data.displayName, 2, 64)
+        && data.category in ['PERSONAL', 'BUSINESS', 'DELIVERY', 'SERVICE', 'SPAM']
+        && (!('carrierOrRegion' in data) || isValidString(data.carrierOrRegion, 0, 64))
+        && isValidCount(data.spamScore, 100000)
+        && data.reportCount is int && data.reportCount >= 1 && data.reportCount <= 100000
+        && data.contributorUid is string && data.contributorUid == request.auth.uid
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
     match /users/{userId}/vaultBackups/{backupId} {
       allow get: if isOwner(userId) && isValidId(backupId);
       allow list: if isOwner(userId);
@@ -95,6 +139,40 @@ service cloud.firestore {
         && isValidBackupFields(request.resource.data, userId);
 
       allow delete: if isOwner(userId) && isValidId(backupId);
+    }
+
+    // Privacy-preserving SHA-256 hashed Community Caller ID directory.
+    // Single-document lookup by phoneHash ONLY (list is strictly forbidden to prevent scraping).
+    match /callerDirectory/{phoneHash} {
+      allow get: if isSignedIn() && isValidPhoneHash(phoneHash);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidPhoneHash(phoneHash)
+        && request.resource.data.keys().hasAll(requiredCallerIdKeys())
+        && request.resource.data.keys().hasOnly(allowedCallerIdKeys())
+        && isValidCallerIdEntry(request.resource.data, phoneHash);
+
+      allow update: if isSignedIn()
+        && isValidPhoneHash(phoneHash)
+        && isValidCallerIdEntry(request.resource.data, phoneHash)
+        && request.resource.data.keys().hasAll(requiredCallerIdKeys())
+        && request.resource.data.keys().hasOnly(allowedCallerIdKeys())
+        && request.resource.data.phoneHash == resource.data.phoneHash
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'category',
+          'carrierOrRegion',
+          'spamScore',
+          'reportCount',
+          'contributorUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isValidPhoneHash(phoneHash)
+        && resource.data.contributorUid == request.auth.uid;
     }
   }
 }

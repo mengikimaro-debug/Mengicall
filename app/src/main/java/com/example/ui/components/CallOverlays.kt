@@ -92,6 +92,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -125,6 +127,7 @@ import com.example.ui.theme.LocalMengiColors
 @Composable
 fun PopupCallOverlayCard(
     session: ActiveCallSession,
+    hideSavedNumberOnCall: Boolean = false,
     onAnswerPopup: () -> Unit,
     onHangUp: () -> Unit,
     onToggleMute: () -> Unit,
@@ -302,6 +305,12 @@ fun PopupCallOverlayCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
+                val hidePopupNumber = com.example.core.CallNotificationManager.shouldHideCallerNumber(
+                    hideSetting = hideSavedNumberOnCall,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    isSavedContact = session.isSavedContact
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = session.callerName,
@@ -310,14 +319,66 @@ fun PopupCallOverlayCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = session.phoneNumber,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (!hidePopupNumber && session.phoneNumber.isNotBlank() && session.callerName != session.phoneNumber) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = session.phoneNumber,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!session.isSavedContact && (session.callerIdBadge.isNotBlank() || session.callerCarrierRegion.isNotBlank())) {
+                        Spacer(modifier = Modifier.height(5.dp))
+                        val badgeLabel = buildString {
+                            if (session.isSpamCaller) {
+                                append("Spam / Scam")
+                            } else if (session.callerIdBadge.isNotBlank()) {
+                                append(session.callerIdBadge)
+                            }
+                            if (session.callerCarrierRegion.isNotBlank()) {
+                                if (isNotEmpty()) append(" • ")
+                                append(session.callerCarrierRegion)
+                            }
+                        }
+                        val pillBg = when {
+                            session.isSpamCaller -> extendedColors.emergencyContainer
+                            session.callerIdBadge.isNotBlank() -> colorScheme.primaryContainer
+                            else -> colorScheme.surfaceVariant
+                        }
+                        val pillText = when {
+                            session.isSpamCaller -> hangupRed
+                            session.callerIdBadge.isNotBlank() -> colorScheme.onPrimaryContainer
+                            else -> colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = pillBg
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (session.isSpamCaller || session.callerIdBadge.isNotBlank()) {
+                                    Icon(
+                                        imageVector = if (session.isSpamCaller) Icons.Filled.ReportProblem else Icons.Filled.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = pillText,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = pillText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (session.phase == CallPhase.INCOMING) {
@@ -537,6 +598,7 @@ private fun PopupMiniAction(
 fun FullScreenCallOverlay(
     session: ActiveCallSession,
     contacts: List<ContactItem>,
+    hideSavedNumberOnCall: Boolean = false,
     onAnswer: () -> Unit,
     onHangUp: () -> Unit,
     onToggleMute: () -> Unit,
@@ -817,26 +879,92 @@ fun FullScreenCallOverlay(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                val hideFullScreenNumber = com.example.core.CallNotificationManager.shouldHideCallerNumber(
+                    hideSetting = hideSavedNumberOnCall,
+                    callerName = session.callerName,
+                    phoneNumber = session.phoneNumber,
+                    isSavedContact = session.isSavedContact
+                )
 
-                // Sleek Monospaced Number Pill
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = glassCardBg,
-                    border = BorderStroke(0.9.dp, glassBorderColor)
-                ) {
-                    Text(
-                        text = session.phoneNumber,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.4.sp
-                        ),
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
+                if (!hideFullScreenNumber && session.phoneNumber.isNotBlank() && session.callerName != session.phoneNumber) {
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Sleek Monospaced Number Pill
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = glassCardBg,
+                        border = BorderStroke(0.9.dp, glassBorderColor)
+                    ) {
+                        Text(
+                            text = session.phoneNumber,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.4.sp
+                            ),
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                if (!session.isSavedContact && (session.callerIdBadge.isNotBlank() || session.callerCarrierRegion.isNotBlank())) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val fsBadgeLabel = buildString {
+                        if (session.isSpamCaller) {
+                            append("Spam / Scam Warning")
+                        } else if (session.callerIdBadge.isNotBlank()) {
+                            append(session.callerIdBadge)
+                        }
+                        if (session.callerCarrierRegion.isNotBlank()) {
+                            if (isNotEmpty()) append(" • ")
+                            append(session.callerCarrierRegion)
+                        }
+                    }
+                    val fsPillBg = when {
+                        session.isSpamCaller -> declineRuby.copy(alpha = if (isDark) 0.24f else 0.14f)
+                        session.callerIdBadge.isNotBlank() -> colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.13f)
+                        else -> glassCardBg
+                    }
+                    val fsPillBorder = when {
+                        session.isSpamCaller -> declineRuby.copy(alpha = 0.6f)
+                        session.callerIdBadge.isNotBlank() -> colorScheme.primary.copy(alpha = 0.45f)
+                        else -> glassBorderColor
+                    }
+                    val fsPillText = when {
+                        session.isSpamCaller -> if (isDark) declineRubyGlow else declineRuby
+                        session.callerIdBadge.isNotBlank() -> colorScheme.primary
+                        else -> colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = fsPillBg,
+                        border = BorderStroke(1.dp, fsPillBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (session.isSpamCaller || session.callerIdBadge.isNotBlank()) {
+                                Icon(
+                                    imageVector = if (session.isSpamCaller) Icons.Filled.ReportProblem else Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = fsPillText,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = fsBadgeLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = fsPillText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1020,6 +1148,7 @@ fun FullScreenCallOverlay(
                             isConferenceActive = session.isConferenceActive,
                             canMergeCalls = session.canMergeCalls,
                             canSwapCalls = session.canSwapCalls,
+                            hideSavedNumberOnCall = hideSavedNumberOnCall,
                             onOpenContacts = { showAddCallerPicker = true },
                             onMergeCalls = onMergeCalls,
                             onSwapCalls = onSwapCalls,

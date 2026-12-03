@@ -42,6 +42,7 @@ class MengiInCallService : InCallService() {
     override fun onCreate() {
         super.onCreate()
         CallNotificationManager.ensureChannels(applicationContext)
+        CallSessionController.syncPrivacyPreferenceFromStorage(applicationContext)
         CallSessionController.attachInCallService(this)
     }
 
@@ -105,7 +106,9 @@ class MengiInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        com.example.core.HapticVibrationManager.stopVibration(applicationContext)
         demoteForeground()
+        CallNotificationManager.dismissCallNotification(applicationContext)
         CallSessionController.attachInCallService(null)
         super.onDestroy()
     }

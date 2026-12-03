@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MengiCallViewModel by viewModels()
 
     private var initialDialNumber by mutableStateOf<String?>(null)
+    private var openRecentsRequestToken by mutableStateOf(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,7 +81,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MengiCallApp(
                 viewModel = viewModel,
-                initialDialNumber = initialDialNumber
+                initialDialNumber = initialDialNumber,
+                openRecentsRequestToken = openRecentsRequestToken
             )
         }
     }
@@ -114,6 +116,11 @@ class MainActivity : ComponentActivity() {
                 configureLockscreenVisibility(keepScreenOn = true)
                 CallSessionController.setAppInForeground(this, true)
                 CallSessionController.expandToFullScreen(this)
+            }
+            if (intent.getBooleanExtra(EXTRA_OPEN_RECENTS_TAB, false)) {
+                CallNotificationManager.dismissMissedCallNotifications(this)
+                openRecentsRequestToken += 1L
+                viewModel.refreshDeviceData()
             }
             val data = intent.data
             if (data?.scheme == "tel") {
@@ -157,5 +164,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_CALL_POPUP = "extra_open_call_popup"
+        const val EXTRA_OPEN_RECENTS_TAB = "extra_open_recents_tab"
     }
 }

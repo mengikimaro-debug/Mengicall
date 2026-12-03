@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Star
@@ -102,6 +103,7 @@ fun MengiRightOptionsPopup(
     hasPendingUpdate: Boolean = false,
     onDismiss: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenCallerId: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenBackupHub: () -> Unit,
     onOpenUpdates: () -> Unit,
@@ -376,12 +378,26 @@ fun MengiRightOptionsPopup(
                     // High-Contrast Crisp Option Rows with Staggered Kinetic Cascade
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         PopViewOptionRow(
+                            icon = Icons.Filled.PersonSearch,
+                            title = stringResource(R.string.caller_id_title),
+                            accentColor = colorScheme.primary,
+                            badge = if (preferences.autoCallerIdLookupEnabled) "Live" else null,
+                            testTag = "opt_caller_id",
+                            modifier = Modifier.mengiKineticCascade(index = 0, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
+                            onClick = {
+                                expandSimPicker = false
+                                onDismiss()
+                                onOpenCallerId()
+                            }
+                        )
+
+                        PopViewOptionRow(
                             icon = Icons.Filled.Star,
                             title = stringResource(R.string.tab_favorites),
                             accentColor = extendedColors.favorite,
                             badge = if (favoritesCount > 0) favoritesCount.toString() else null,
                             testTag = "opt_favorites",
-                            modifier = Modifier.mengiKineticCascade(index = 0, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
+                            modifier = Modifier.mengiKineticCascade(index = 1, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()

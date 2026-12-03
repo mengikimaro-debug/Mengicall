@@ -42,7 +42,9 @@ data class MengiPreferences(
     val autoUpdateEnabled: Boolean = true,
     val githubRepo: String = "",
     val messagePopupViewEnabled: Boolean = true,
-    val preferMengitexApp: Boolean = true
+    val preferMengitexApp: Boolean = true,
+    val hideSavedCallerNumberInCalls: Boolean = false,
+    val autoCallerIdLookupEnabled: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -64,6 +66,8 @@ class UserPreferencesRepository(private val context: Context) {
         val GITHUB_REPO = stringPreferencesKey("github_repo_slug")
         val MESSAGE_POPUP_VIEW = booleanPreferencesKey("message_popup_view_enabled")
         val PREFER_MENGITEX_APP = booleanPreferencesKey("prefer_mengitex_app")
+        val HIDE_SAVED_CALLER_NUMBER = booleanPreferencesKey("hide_saved_caller_number_in_calls")
+        val AUTO_CALLER_ID_LOOKUP = booleanPreferencesKey("auto_caller_id_lookup_enabled")
     }
 
     private val safeDataFlow: Flow<Preferences> = context.mengiPrefsDataStore.data
@@ -102,7 +106,9 @@ class UserPreferencesRepository(private val context: Context) {
             autoUpdateEnabled = prefs[Keys.AUTO_UPDATE_ENABLED] ?: true,
             githubRepo = prefs[Keys.GITHUB_REPO] ?: "",
             messagePopupViewEnabled = prefs[Keys.MESSAGE_POPUP_VIEW] ?: true,
-            preferMengitexApp = prefs[Keys.PREFER_MENGITEX_APP] ?: true
+            preferMengitexApp = prefs[Keys.PREFER_MENGITEX_APP] ?: true,
+            hideSavedCallerNumberInCalls = prefs[Keys.HIDE_SAVED_CALLER_NUMBER] ?: false,
+            autoCallerIdLookupEnabled = prefs[Keys.AUTO_CALLER_ID_LOOKUP] ?: true
         )
     }
 
@@ -176,6 +182,14 @@ class UserPreferencesRepository(private val context: Context) {
         context.mengiPrefsDataStore.edit { it[Keys.PREFER_MENGITEX_APP] = enabled }
     }
 
+    suspend fun setHideSavedCallerNumberInCalls(enabled: Boolean) {
+        context.mengiPrefsDataStore.edit { it[Keys.HIDE_SAVED_CALLER_NUMBER] = enabled }
+    }
+
+    suspend fun setAutoCallerIdLookupEnabled(enabled: Boolean) {
+        context.mengiPrefsDataStore.edit { it[Keys.AUTO_CALLER_ID_LOOKUP] = enabled }
+    }
+
     suspend fun restoreFromBackup(restored: MengiPreferences) {
         context.mengiPrefsDataStore.edit { prefs ->
             prefs[Keys.DARK_MODE] = restored.isDarkMode
@@ -191,6 +205,8 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SIM_SELECTION_MODE] = restored.simSelectionMode.name
             prefs[Keys.MESSAGE_POPUP_VIEW] = restored.messagePopupViewEnabled
             prefs[Keys.PREFER_MENGITEX_APP] = restored.preferMengitexApp
+            prefs[Keys.HIDE_SAVED_CALLER_NUMBER] = restored.hideSavedCallerNumberInCalls
+            prefs[Keys.AUTO_CALLER_ID_LOOKUP] = restored.autoCallerIdLookupEnabled
         }
     }
 

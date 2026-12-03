@@ -37,7 +37,9 @@ import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -417,6 +419,58 @@ private fun CallConversationRowCard(
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (latestIsMissed) Color.White else colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Caller ID / Spam / Carrier indicator for unsaved phone numbers
+                if (!conversation.isSavedContact && (conversation.callerIdBadge.isNotBlank() || conversation.carrierOrRegion.isNotBlank())) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    val idLine = buildString {
+                        if (conversation.isSpamCaller) {
+                            append("Spam / Scam")
+                        } else if (conversation.callerIdBadge.isNotBlank()) {
+                            append(conversation.callerIdBadge)
+                        }
+                        if (conversation.carrierOrRegion.isNotBlank()) {
+                            if (isNotEmpty()) append(" • ")
+                            append(conversation.carrierOrRegion)
+                        }
+                    }
+                    val badgeBg = when {
+                        conversation.isSpamCaller -> extendedColors.emergencyContainer
+                        conversation.callerIdBadge.isNotBlank() -> colorScheme.primaryContainer
+                        else -> colorScheme.surfaceVariant
+                    }
+                    val badgeFg = when {
+                        conversation.isSpamCaller -> extendedColors.emergency
+                        conversation.callerIdBadge.isNotBlank() -> colorScheme.onPrimaryContainer
+                        else -> colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        color = badgeBg
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (conversation.isSpamCaller || conversation.callerIdBadge.isNotBlank()) {
+                                Icon(
+                                    imageVector = if (conversation.isSpamCaller) Icons.Filled.ReportProblem else Icons.Filled.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = badgeFg,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                            Text(
+                                text = idLine,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = badgeFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

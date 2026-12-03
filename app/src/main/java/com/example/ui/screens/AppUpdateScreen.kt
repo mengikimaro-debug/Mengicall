@@ -1,16 +1,13 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,14 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InstallMobile
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -47,51 +41,42 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
-import com.example.core.AndroidAuthorityManager
 import com.example.core.AndroidAuthoritySnapshot
 import com.example.core.AppUpdateState
 import com.example.core.AuthorityActionType
-import com.example.core.AuthorityCapabilityStatus
-import com.example.core.GitHubAppUpdater
 import com.example.core.GitHubReleaseInfo
-import com.example.ui.components.NextGenGlassCard
+import com.example.ui.components.MengiMotion
+import com.example.ui.components.mengiKineticCascade
 import com.example.ui.components.mengiSolidOutlinedButtonColors
-import com.example.ui.components.mengiSolidTextFieldColors
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMengiColors
-import java.util.Locale
 
 /**
- * Polished Samsung One UI 8.5 Software Update & System All Upgrade Hub for MengiCall.
- * Uses calm matte-blue, emerald, and warm ochre accents (zero harsh red).
+ * Flagship Software Update Studio & System All Upgrade Hub for MengiCall.
+ * Features an atmospheric radial hero showcase, live circular orbital download ring,
+ * version-upgrade comparison pill, connected 4-stage pipeline, and crisp System All controls.
  */
 @Composable
 fun AppUpdateScreenContent(
@@ -108,29 +93,14 @@ fun AppUpdateScreenContent(
     onUpgradeSystemAll: () -> Unit,
     onInvokeAuthorityAction: (AuthorityActionType) -> Unit
 ) {
-    val context = LocalContext.current
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
-
-    var repoInput by remember(effectiveRepo) { mutableStateOf(effectiveRepo) }
-    var isEditingRepo by remember(effectiveRepo) { mutableStateOf(effectiveRepo.isBlank()) }
-
     val matteAccent = extendedColors.messageIconBlue
+
     val isBusy = updateState is AppUpdateState.Checking ||
         updateState is AppUpdateState.Downloading ||
         updateState is AppUpdateState.Verifying ||
         updateState is AppUpdateState.Installing
-
-    val pulseTransition = rememberInfiniteTransition(label = "update_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (isBusy) 1.07f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "update_orb_scale"
-    )
 
     val statusTint = when (updateState) {
         is AppUpdateState.UpToDate, is AppUpdateState.Installed -> extendedColors.incomingAccent
@@ -143,8 +113,8 @@ fun AppUpdateScreenContent(
         AppUpdateState.RepoNotConfigured -> "Setup Needed"
         AppUpdateState.Checking -> "Checking"
         is AppUpdateState.UpToDate -> "Up to Date"
-        is AppUpdateState.UpdateAvailable -> "New Release"
-        is AppUpdateState.Downloading -> "Downloading"
+        is AppUpdateState.UpdateAvailable -> "New Version"
+        is AppUpdateState.Downloading -> "${updateState.progressPercent}%"
         is AppUpdateState.Verifying -> "Verifying"
         is AppUpdateState.PermissionRequired -> "Permission"
         is AppUpdateState.Installing -> "Installing"
@@ -152,376 +122,444 @@ fun AppUpdateScreenContent(
         is AppUpdateState.Error -> "Notice"
     }
 
+    val activeRelease: GitHubReleaseInfo? = when (updateState) {
+        is AppUpdateState.UpdateAvailable -> updateState.release
+        is AppUpdateState.Downloading -> updateState.release
+        is AppUpdateState.Verifying -> updateState.release
+        is AppUpdateState.PermissionRequired -> updateState.release
+        is AppUpdateState.Installing -> updateState.release
+        else -> null
+    }
+
+    val animatedDownloadProgress by animateFloatAsState(
+        targetValue = (updateState as? AppUpdateState.Downloading)
+            ?.let { (it.progressPercent / 100f).coerceIn(0f, 1f) } ?: 0f,
+        animationSpec = MengiMotion.spatialSpring(),
+        label = "hero_download_progress"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .navigationBarsPadding()
-            .animateContentSize(),
+            .animateContentSize(animationSpec = MengiMotion.spatialSpring()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Matte Hero Status Card
+        // 1. Flagship Atmospheric Software Update Hero Showcase
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .mengiKineticCascade(index = 0)
                 .testTag("update_hero_card"),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(30.dp),
             color = colorScheme.surface,
             tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            border = BorderStroke(1.dp, extendedColors.cardBorder)
+            shadowElevation = if (extendedColors.isDark) 4.dp else 2.dp,
+            border = BorderStroke(1.dp, statusTint.copy(alpha = if (extendedColors.isDark) 0.34f else 0.24f))
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    statusTint.copy(alpha = if (extendedColors.isDark) 0.20f else 0.12f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.14f),
+                                radius = size.width * 0.72f
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.14f),
+                            radius = size.width * 0.72f
+                        )
+                    }
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .scale(pulseScale)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(statusTint.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
+                    // Status Pill at top
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = statusTint.copy(alpha = if (extendedColors.isDark) 0.22f else 0.13f),
+                        border = BorderStroke(0.8.dp, statusTint.copy(alpha = 0.35f))
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.mengicall_call_icon),
-                            contentDescription = stringResource(R.string.cd_app_logo),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(statusTint)
+                            )
+                            Text(
+                                text = statusBadgeText,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = statusTint
+                            )
+                        }
+                    }
+
+                    // Orbital Animated Emblem
+                    UpdateOrbitalEmblem(
+                        updateState = updateState,
+                        accentColor = statusTint
+                    )
+
+                    // App Title & Version Comparison Pill
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "MengiCall OS",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 23.sp,
+                                letterSpacing = (-0.4).sp
+                            ),
+                            color = colorScheme.onSurface
+                        )
+
+                        if (activeRelease != null) {
+                            // Sleek Version Upgrade Comparison Pill: v1.4.0 -> v1.5.0
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = colorScheme.surfaceVariant,
+                                border = BorderStroke(0.9.dp, extendedColors.cardBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "v${BuildConfig.VERSION_NAME}",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = null,
+                                        tint = statusTint,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = activeRelease.tagName,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = statusTint
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Live Animated Headline Banner
+                    AnimatedContent(
+                        targetState = updateStatusHeadline(updateState),
+                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+                        label = "update_headline_anim"
+                    ) { headline ->
+                        Text(
+                            text = headline,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 20.sp
+                            ),
+                            color = colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 6.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "MengiCall",
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 21.sp,
-                                    letterSpacing = (-0.3).sp
-                                ),
-                                color = colorScheme.onSurface
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = statusTint.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f)
+                    // Live Progress Telemetry Bar (Downloading / Checking / Verifying / Installing)
+                    when (updateState) {
+                        is AppUpdateState.Downloading -> {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = statusBadgeText,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp
-                                    ),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (updateState.totalBytes > 0L) {
+                                            "${formatUpdateMb(updateState.downloadedBytes)} / ${formatUpdateMb(updateState.totalBytes)}"
+                                        } else {
+                                            "Downloading package..."
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${updateState.progressPercent}%",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = statusTint
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { animatedDownloadProgress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(99.dp)),
                                     color = statusTint,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    trackColor = statusTint.copy(alpha = 0.16f),
+                                    strokeCap = StrokeCap.Round
                                 )
                             }
                         }
 
-                        Text(
-                            text = "Installed version v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // Live Status Headline Container
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = colorScheme.surfaceVariant,
-                    border = BorderStroke(0.9.dp, extendedColors.cardBorder)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val statusIcon = when (updateState) {
-                            is AppUpdateState.UpToDate, is AppUpdateState.Installed -> Icons.Filled.CheckCircle
-                            is AppUpdateState.Downloading -> Icons.Filled.CloudDownload
-                            is AppUpdateState.Verifying -> Icons.Filled.VerifiedUser
-                            is AppUpdateState.Installing, is AppUpdateState.PermissionRequired -> Icons.Filled.InstallMobile
-                            is AppUpdateState.UpdateAvailable -> Icons.Filled.AutoAwesome
-                            is AppUpdateState.Error -> Icons.Filled.Info
-                            else -> Icons.Filled.SystemUpdate
-                        }
-                        if (updateState is AppUpdateState.Checking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.4.dp,
-                                color = matteAccent
-                            )
-                        } else {
-                            Icon(
-                                imageVector = statusIcon,
-                                contentDescription = null,
-                                tint = statusTint,
-                                modifier = Modifier.size(21.dp)
+                        AppUpdateState.Checking,
+                        is AppUpdateState.Verifying,
+                        is AppUpdateState.Installing -> {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(99.dp)),
+                                color = statusTint,
+                                trackColor = statusTint.copy(alpha = 0.16f),
+                                strokeCap = StrokeCap.Round
                             )
                         }
-                        Text(
-                            text = updateStatusHeadline(updateState),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Medium,
-                                lineHeight = 19.sp
-                            ),
-                            color = colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
 
-                // Visual 4-Step Live Pipeline (shown whenever an update is detected or in progress)
-                val activeStep = when (updateState) {
-                    is AppUpdateState.Checking -> 0
-                    is AppUpdateState.UpdateAvailable, is AppUpdateState.Downloading -> 1
-                    is AppUpdateState.Verifying -> 2
-                    is AppUpdateState.PermissionRequired, is AppUpdateState.Installing, is AppUpdateState.Installed -> 3
-                    else -> -1
-                }
-                if (activeStep >= 0) {
-                    UpdateProgressPipeline(
-                        activeStep = activeStep,
-                        allComplete = updateState is AppUpdateState.Installed,
+                        else -> Unit
+                    }
+
+                    // Connected 4-Stage Pipeline
+                    UpdateConnectedPipeline(
+                        state = updateState,
                         accentColor = matteAccent,
                         completeColor = extendedColors.incomingAccent
                     )
-                }
 
-                // Live Download / Verify / Install Progress Bar
-                when (updateState) {
-                    is AppUpdateState.Downloading -> {
-                        val smoothProgress by animateFloatAsState(
-                            targetValue = (updateState.progressPercent / 100f).coerceIn(0f, 1f),
-                            animationSpec = tween(220),
-                            label = "download_progress"
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LinearProgressIndicator(
-                                progress = { smoothProgress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(9.dp)
-                                    .clip(RoundedCornerShape(99.dp)),
-                                color = matteAccent,
-                                trackColor = matteAccent.copy(alpha = 0.18f),
-                                strokeCap = StrokeCap.Round
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${updateState.release.tagName} • ${formatMb(updateState.downloadedBytes)} / ${formatMb(updateState.totalBytes)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${updateState.progressPercent}%",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = matteAccent
-                                )
-                            }
-                        }
-                    }
-
-                    is AppUpdateState.Verifying, is AppUpdateState.Installing -> {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(99.dp)),
-                            color = matteAccent,
-                            trackColor = matteAccent.copy(alpha = 0.18f),
-                            strokeCap = StrokeCap.Round
+                    // Release Notes Showcase when available
+                    if (activeRelease != null) {
+                        ReleaseNotesShowcaseCard(
+                            release = activeRelease,
+                            accentColor = statusTint
                         )
                     }
 
-                    else -> Unit
-                }
-
-                // Release Notes Preview Card (when available)
-                val releaseForNotes = when (updateState) {
-                    is AppUpdateState.UpdateAvailable -> updateState.release
-                    is AppUpdateState.Downloading -> updateState.release
-                    is AppUpdateState.PermissionRequired -> updateState.release
-                    is AppUpdateState.Error -> updateState.release
-                    else -> null
-                }
-                if (releaseForNotes != null) {
-                    ReleaseMetadataCard(
-                        release = releaseForNotes,
-                        accentColor = matteAccent
-                    )
-                }
-
-                // Primary Action Button Area
-                when (updateState) {
-                    is AppUpdateState.PermissionRequired -> {
-                        Button(
-                            onClick = onRequestInstallPermission,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("grant_auto_install_permission_btn"),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = matteAccent,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Security,
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.allow_install_permission),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-
-                    is AppUpdateState.UpdateAvailable -> {
-                        Button(
-                            onClick = { onInstallReleaseNow(updateState.release) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("install_github_update_btn"),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = matteAccent,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.InstallMobile,
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${stringResource(R.string.install_update_now)} (${updateState.release.tagName})",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-
-                    is AppUpdateState.Error -> {
-                        if (updateState.release != null) {
+                    // Primary & Secondary CTA Buttons
+                    when (updateState) {
+                        is AppUpdateState.PermissionRequired -> {
                             Button(
-                                onClick = { onInstallReleaseNow(updateState.release) },
+                                onClick = onRequestInstallPermission,
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colorScheme.tertiary,
+                                    contentColor = colorScheme.onTertiary
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(52.dp)
-                                    .testTag("retry_github_update_btn"),
-                                shape = RoundedCornerShape(18.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = matteAccent,
-                                    contentColor = Color.White
-                                )
+                                    .testTag("grant_auto_install_permission_btn")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Refresh,
+                                    imageVector = Icons.Filled.InstallMobile,
                                     contentDescription = null,
                                     modifier = Modifier.size(19.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Retry ${updateState.release.tagName}",
+                                    text = stringResource(R.string.allow_install_permission),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
+
+                        is AppUpdateState.UpdateAvailable -> {
+                            Button(
+                                onClick = { onInstallReleaseNow(updateState.release) },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = matteAccent,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("install_github_update_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${stringResource(R.string.install_update_now)} (${updateState.release.tagName})",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        is AppUpdateState.Error -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (updateState.release != null) {
+                                    Button(
+                                        onClick = { onInstallReleaseNow(updateState.release) },
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = matteAccent,
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp)
+                                            .testTag("retry_github_update_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Retry Install",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onCheckNow,
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = mengiSolidOutlinedButtonColors(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("check_github_updates_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Check Again",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            Button(
+                                onClick = onCheckNow,
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = matteAccent,
+                                    contentColor = Color.White,
+                                    disabledContainerColor = matteAccent.copy(alpha = 0.45f),
+                                    disabledContentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("check_github_updates_btn")
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.2.dp,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = statusBadgeText,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.check_updates_now),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    else -> Unit
-                }
-
-                if (!isBusy) {
-                    val usePrimaryButton = updateState !is AppUpdateState.UpdateAvailable &&
-                        updateState !is AppUpdateState.PermissionRequired &&
-                        !(updateState is AppUpdateState.Error && updateState.release != null)
-                    if (usePrimaryButton) {
-                        Button(
-                            onClick = onCheckNow,
-                            enabled = effectiveRepo.isNotBlank(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("check_github_updates_btn"),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = matteAccent,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.check_updates_now),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onCheckNow,
-                            enabled = effectiveRepo.isNotBlank(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("check_github_updates_btn"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = mengiSolidOutlinedButtonColors()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.check_updates_now),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    // Compact 2-Column Security & In-Place Capability Badges
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        UpdateCapabilityBadge(
+                            icon = Icons.Filled.Security,
+                            label = "SHA-256 Verified",
+                            tint = extendedColors.incomingAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        UpdateCapabilityBadge(
+                            icon = Icons.Filled.VerifiedUser,
+                            label = "Keeps Your Data",
+                            tint = matteAccent,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
         }
 
-        // 2. Automatic Update & Android Self-Install Controls Card
-        NextGenGlassCard(modifier = Modifier.fillMaxWidth()) {
+        // 2. Automatic Updates & Install Permission Studio Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .mengiKineticCascade(index = 1),
+            shape = RoundedCornerShape(24.dp),
+            color = colorScheme.surface,
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -530,42 +568,36 @@ fun AppUpdateScreenContent(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(matteAccent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(matteAccent.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.SystemUpdate,
-                                contentDescription = null,
-                                tint = matteAccent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.auto_update_title),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Auto-detect, verify SHA-256 & install new releases",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.SystemUpdate,
+                            contentDescription = null,
+                            tint = matteAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.auto_update_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Auto-check, download & verify new releases",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = autoUpdateEnabled,
                         onCheckedChange = onToggleAutoUpdate,
@@ -573,518 +605,94 @@ fun AppUpdateScreenContent(
                     )
                 }
 
-                // Compact Capability Pills Row
-                Row(
+                // Install Unknown Apps Readiness Row
+                val installColor = if (canInstallPackages) extendedColors.incomingAccent else colorScheme.tertiary
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    UpdateCapabilityChip(
-                        icon = Icons.Filled.VerifiedUser,
-                        label = "SHA-256 Check",
-                        tint = extendedColors.incomingAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                    UpdateCapabilityChip(
-                        icon = Icons.Filled.InstallMobile,
-                        label = if (canInstallPackages) "Auto-Install Ready" else "Setup Permission",
-                        tint = if (canInstallPackages) extendedColors.incomingAccent else colorScheme.tertiary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (!canInstallPackages) {
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
-                                )
-                            }.onFailure {
-                                AndroidAuthorityManager.openAppDetailsSettings(context)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("open_install_unknown_sources_btn"),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = mengiSolidOutlinedButtonColors()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Security,
-                            contentDescription = null,
-                            tint = matteAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Allow MengiCall to Auto-Install Updates",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. System All Upgrade & Telecom Authority Hub Card
-        NextGenGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp)
-                    .animateContentSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    shape = RoundedCornerShape(18.dp),
+                    color = installColor.copy(alpha = if (extendedColors.isDark) 0.15f else 0.10f),
+                    border = BorderStroke(0.9.dp, installColor.copy(alpha = 0.30f))
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    (if (authoritySnapshot.isFullAuthorityActive) extendedColors.incomingAccent else matteAccent)
-                                        .copy(alpha = 0.14f)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (authoritySnapshot.isFullAuthorityActive) {
-                                    Icons.Filled.VerifiedUser
-                                } else {
-                                    Icons.Filled.AutoAwesome
-                                },
-                                contentDescription = null,
-                                tint = if (authoritySnapshot.isFullAuthorityActive) extendedColors.incomingAccent else matteAccent,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                        Icon(
+                            imageVector = if (canInstallPackages) Icons.Filled.CheckCircle else Icons.Filled.Info,
+                            contentDescription = null,
+                            tint = installColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "System All Readiness & Authority",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                text = if (canInstallPackages) "In-Place Installer Ready" else "Allow Package Installer",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "${authoritySnapshot.grantedCount}/${authoritySnapshot.totalCount} active (${authoritySnapshot.readinessPercent}%)",
+                                text = if (canInstallPackages) {
+                                    "Upgrades seamlessly without uninstalling"
+                                } else {
+                                    "Enable once to install APK updates directly"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-
-                    Button(
-                        onClick = onUpgradeSystemAll,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = matteAccent,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier.testTag("upgrade_system_all_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SystemUpdate,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Upgrade All",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                }
-
-                LinearProgressIndicator(
-                    progress = { (authoritySnapshot.readinessPercent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(99.dp)),
-                    color = if (authoritySnapshot.isFullAuthorityActive) extendedColors.incomingAccent else matteAccent,
-                    trackColor = matteAccent.copy(alpha = 0.16f),
-                    strokeCap = StrokeCap.Round
-                )
-
-                authoritySnapshot.items.forEach { item ->
-                    SystemAuthorityItemRow(
-                        item = item,
-                        accentColor = matteAccent,
-                        grantedColor = extendedColors.incomingAccent,
-                        onAction = { onInvokeAuthorityAction(item.actionType) }
-                    )
-                }
-            }
-        }
-
-        // 4. GitHub Releases Source Card
-        NextGenGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp)
-                    .animateContentSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(matteAccent.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Link,
-                                contentDescription = null,
-                                tint = matteAccent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "GitHub Release Channel",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = colorScheme.onSurface
-                            )
-                            Text(
-                                text = effectiveRepo.ifBlank { "Not connected yet" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (effectiveRepo.isNotBlank()) matteAccent else colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (effectiveRepo.isNotBlank() && !isEditingRepo) {
-                        TextButton(
-                            onClick = { isEditingRepo = true },
-                            modifier = Modifier.testTag("edit_github_repo_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = "Edit repository",
-                                tint = matteAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Edit",
-                                color = matteAccent,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = isEditingRepo || effectiveRepo.isBlank()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = repoInput,
-                            onValueChange = { repoInput = it },
-                            label = { Text(stringResource(R.string.github_repo_label)) },
-                            placeholder = { Text("username/MengiCall") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = mengiSolidTextFieldColors(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("github_repo_input")
-                        )
-                        Button(
-                            onClick = {
-                                onSaveGithubRepo(repoInput)
-                                isEditingRepo = false
-                            },
-                            enabled = GitHubAppUpdater.normalizeRepoSlug(repoInput).isNotEmpty(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("save_github_repo_btn"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = matteAccent,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Text(
-                                text = "Save & Check Releases",
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (!canInstallPackages) {
+                            OutlinedButton(
+                                onClick = onRequestInstallPermission,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = mengiSolidOutlinedButtonColors(),
+                                modifier = Modifier.testTag("open_install_unknown_sources_btn")
+                            ) {
+                                Text(
+                                    text = "Enable",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun SystemAuthorityItemRow(
-    item: AuthorityCapabilityStatus,
-    accentColor: Color,
-    grantedColor: Color,
-    onAction: () -> Unit
-) {
-    val extendedColors = LocalMengiColors.current
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(15.dp),
-        color = colorScheme.surfaceVariant,
-        border = BorderStroke(0.8.dp, extendedColors.cardBorder)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = if (item.granted) Icons.Filled.CheckCircle else Icons.Filled.Security,
-                    contentDescription = null,
-                    tint = if (item.granted) grantedColor else accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = colorScheme.onSurface
-                    )
-                    Text(
-                        text = item.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            if (item.granted) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = grantedColor.copy(alpha = 0.16f)
-                ) {
-                    Text(
-                        text = item.actionLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = grantedColor,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
-                }
-            } else {
-                TextButton(
-                    onClick = onAction,
-                    modifier = Modifier.testTag("authority_action_${item.id}")
-                ) {
-                    Text(
-                        text = item.actionLabel,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = accentColor
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UpdateProgressPipeline(
-    activeStep: Int,
-    allComplete: Boolean,
-    accentColor: Color,
-    completeColor: Color
-) {
-    val steps = listOf("Check", "Download", "Verify", "Install")
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        steps.forEachIndexed { index, label ->
-            val isDone = allComplete || index < activeStep
-            val isCurrent = !allComplete && index == activeStep
-            val dotColor = when {
-                isDone -> completeColor
-                isCurrent -> accentColor
-                else -> colorScheme.outlineVariant
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(dotColor.copy(alpha = if (isDone || isCurrent) 0.2f else 0.35f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isDone) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = label,
-                            tint = completeColor,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(if (isCurrent) 10.dp else 7.dp)
-                                .clip(CircleShape)
-                                .background(dotColor)
-                        )
-                    }
-                }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (isCurrent || isDone) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 12.sp
-                    ),
-                    color = if (isCurrent || isDone) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReleaseMetadataCard(
-    release: GitHubReleaseInfo,
-    accentColor: Color
-) {
-    val extendedColors = LocalMengiColors.current
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = colorScheme.surfaceVariant,
-        border = BorderStroke(0.9.dp, extendedColors.cardBorder)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = release.title.ifBlank { "MengiCall ${release.tagName}" },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (release.apkSizeBytes > 0L) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = formatMb(release.apkSizeBytes),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = accentColor
-                    )
-                }
-            }
-            if (release.releaseNotes.isNotBlank()) {
-                Text(
-                    text = release.releaseNotes.take(420),
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                    color = colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun UpdateCapabilityChip(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    modifier: Modifier = Modifier
-) {
-    val extendedColors = LocalMengiColors.current
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surfaceVariant,
-        border = BorderStroke(0.9.dp, extendedColors.cardBorder)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp
-                ),
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        // 3. System All Readiness & Android Authority Card
+        Box(modifier = Modifier.mengiKineticCascade(index = 2)) {
+            SystemAllAuthorityStudioCard(
+                authoritySnapshot = authoritySnapshot,
+                matteAccent = matteAccent,
+                onUpgradeSystemAll = onUpgradeSystemAll,
+                onInvokeAuthorityAction = onInvokeAuthorityAction
             )
         }
+
+        // 4. GitHub Release Channel Card
+        Box(modifier = Modifier.mengiKineticCascade(index = 3)) {
+            GithubReleaseChannelCard(
+                effectiveRepo = effectiveRepo,
+                matteAccent = matteAccent,
+                onSaveGithubRepo = onSaveGithubRepo
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
     }
 }
 
 private fun updateStatusHeadline(state: AppUpdateState): String = when (state) {
-    AppUpdateState.Idle -> "Automatic GitHub Releases updater is active"
+    AppUpdateState.Idle -> "Automatic GitHub Releases updater is standing by"
     AppUpdateState.RepoNotConfigured -> "Connect your GitHub repository (owner/repo) to receive automatic releases"
     AppUpdateState.Checking -> "Checking GitHub Releases for a newer version..."
-    is AppUpdateState.UpToDate -> "You have the latest version installed (v${state.currentVersion})"
-    is AppUpdateState.UpdateAvailable -> "New release ${state.release.tagName} is ready to install"
-    is AppUpdateState.Downloading -> "Downloading ${state.release.tagName} automatically (${state.progressPercent}%)"
+    is AppUpdateState.UpToDate -> "You're running the latest release (v${state.currentVersion})"
+    is AppUpdateState.UpdateAvailable -> "New release ${state.release.tagName} is ready to download and install"
+    is AppUpdateState.Downloading -> "Downloading ${state.release.tagName} securely in the background"
     is AppUpdateState.Verifying -> "Verifying ${state.release.tagName} SHA-256 package integrity..."
-    is AppUpdateState.PermissionRequired -> "Allow auto-install once to finish installing ${state.release.tagName}"
+    is AppUpdateState.PermissionRequired -> "Allow package installation once to complete ${state.release.tagName}"
     is AppUpdateState.Installing -> "Installing MengiCall ${state.release.tagName}..."
     is AppUpdateState.Installed -> "MengiCall v${state.versionName} installed successfully"
     is AppUpdateState.Error -> state.message
-}
-
-private fun formatMb(bytes: Long): String {
-    if (bytes <= 0L) return "0 MB"
-    val mb = bytes / (1024.0 * 1024.0)
-    return String.format(Locale.US, "%.1f MB", mb)
 }

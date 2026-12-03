@@ -28,8 +28,10 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,7 +90,10 @@ fun BackupRestoreSheetContent(
     cloudBackups: List<CloudVaultBackup>,
     isBusy: Boolean,
     lastBackupMessage: String?,
+    needsAddGoogleAccount: Boolean = false,
     onGoogleSignIn: () -> Unit,
+    onSwitchGoogleAccount: () -> Unit,
+    onAddGoogleAccountOnDevice: () -> Unit,
     onGoogleSignOut: () -> Unit,
     onBackupToCloud: (label: String) -> Unit,
     onRestoreFromCloud: (backup: CloudVaultBackup) -> Unit,
@@ -207,9 +212,33 @@ fun BackupRestoreSheetContent(
                             .height(48.dp)
                             .testTag("google_signin_backup_btn")
                     ) {
-                        Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sign in with Google")
+                        Text(if (isBusy) "Connecting Google..." else "Sign in with Google")
+                    }
+                    if (needsAddGoogleAccount) {
+                        OutlinedButton(
+                            onClick = onAddGoogleAccountOnDevice,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = mengiSolidOutlinedButtonColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .testTag("add_gmail_account_backup_btn")
+                        ) {
+                            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Add Gmail on Phone")
+                        }
                     }
                 } else {
                     // Keyed by authenticated UID so account switch cleanly rebinds UI state
@@ -234,15 +263,29 @@ fun BackupRestoreSheetContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(
-                                onClick = onGoogleSignOut,
-                                modifier = Modifier.testTag("google_signout_backup_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Logout,
-                                    contentDescription = "Sign out of Google Cloud Backup",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onSwitchGoogleAccount,
+                                    enabled = !isBusy,
+                                    modifier = Modifier.testTag("google_switch_account_backup_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SwitchAccount,
+                                        contentDescription = "Switch Google account",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onGoogleSignOut,
+                                    enabled = !isBusy,
+                                    modifier = Modifier.testTag("google_signout_backup_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Logout,
+                                        contentDescription = "Sign out of Google Cloud Backup",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
 

@@ -19,7 +19,7 @@
         },
         "encryptedPayload": {
           "type": "string",
-          "description": "PBKDF2 + AES-256-GCM encrypted backup bundle (MENGICALL_BK1:...)."
+          "description": "PBKDF2 + AES-256-GCM encrypted backup bundle (MENGICALL_BK2:...)."
         },
         "contactCount": {
           "type": "integer",
@@ -44,12 +44,12 @@
         "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp when the backup snapshot was created."
+          "description": "Server timestamp when the backup snapshot was created (written via FieldValue.serverTimestamp())."
         },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp when the backup snapshot was last updated."
+          "description": "Server timestamp when the backup snapshot was last updated (written via FieldValue.serverTimestamp())."
         }
       },
       "required": [
@@ -65,6 +65,62 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CallerIdDirectoryEntry": {
+      "title": "CallerIdDirectoryEntry",
+      "description": "Privacy-preserving community Caller ID entry keyed by 64-character SHA-256 hash of a normalized phone number (never stores raw phone numbers).",
+      "type": "object",
+      "properties": {
+        "phoneHash": {
+          "type": "string",
+          "description": "64-character lowercase SHA-256 hex digest of normalized phone number matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public caller display name (2 to 64 characters)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["PERSONAL", "BUSINESS", "DELIVERY", "SERVICE", "SPAM"],
+          "description": "Caller classification category."
+        },
+        "carrierOrRegion": {
+          "type": "string",
+          "description": "Optional carrier or country/region label (up to 64 characters)."
+        },
+        "spamScore": {
+          "type": "integer",
+          "description": "Aggregate community spam reports count (0 to 100000)."
+        },
+        "reportCount": {
+          "type": "integer",
+          "description": "Number of community identifications/confirmations (1 to 100000)."
+        },
+        "contributorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authenticated user who created or last updated this entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this caller identity was first registered (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this caller identity was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "phoneHash",
+        "displayName",
+        "category",
+        "spamScore",
+        "reportCount",
+        "contributorUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "auth": {
@@ -74,6 +130,10 @@
     "/users/{userId}/vaultBackups/{backupId}": {
       "schema": { "$ref": "#/entities/CloudVaultBackup" },
       "description": "Private encrypted vault backup snapshots scoped strictly to the authenticated owner."
+    },
+    "/callerDirectory/{phoneHash}": {
+      "schema": { "$ref": "#/entities/CallerIdDirectoryEntry" },
+      "description": "Hashed single-document lookup directory for identifying unsaved callers without exposing raw phone numbers or allowing list enumeration."
     }
   }
 }

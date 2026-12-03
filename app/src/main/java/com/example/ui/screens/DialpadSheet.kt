@@ -48,7 +48,11 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.CryptoManager
 import com.example.data.CallDirection
+import com.example.data.CallerIdMatch
 import com.example.data.ContactItem
 import com.example.ui.CallConversationGroup
 import com.example.ui.components.MengiMotion
@@ -102,6 +107,9 @@ fun PremiumDialpadContent(
     dialInput: String,
     matches: List<ContactItem>,
     callLogMatches: List<CallConversationGroup> = emptyList(),
+    dialCallerIdMatch: CallerIdMatch? = null,
+    isDialCallerIdSearching: Boolean = false,
+    onLookupDialCallerId: (String) -> Unit = {},
     onDigitClick: (String) -> Unit,
     onBackspace: () -> Unit,
     onClearAll: () -> Unit,
@@ -359,6 +367,87 @@ fun PremiumDialpadContent(
         }
 
         HorizontalDivider(color = colorScheme.outlineVariant)
+
+        // Live Caller ID Preview Banner for unsaved 7+ digit numbers typed in the dialpad
+        val dialDigitsCount = remember(dialInput) { dialInput.count { it.isDigit() } }
+        val showDialCallerIdChip = dialDigitsCount >= 7 && (dialCallerIdMatch != null || isDialCallerIdSearching || matches.isEmpty())
+        AnimatedVisibility(
+            visible = showDialCallerIdChip,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+            ) + fadeIn(tween(150)),
+            exit = shrinkVertically(animationSpec = tween(140)) + fadeOut(tween(120))
+        ) {
+            val isSpam = dialCallerIdMatch?.isSpam == true
+            val hasName = dialCallerIdMatch?.hasIdentifiedName == true
+            val chipBg = when {
+                isSpam -> extendedColors.emergencyContainer
+                hasName -> colorScheme.primaryContainer
+                else -> colorScheme.surfaceVariant
+            }
+            val chipFg = when {
+                isSpam -> extendedColors.emergency
+                hasName -> colorScheme.onPrimaryContainer
+                else -> colorScheme.onSurfaceVariant
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = !isDialCallerIdSearching) { onLookupDialCallerId(dialInput) }
+                    .testTag("dialpad_caller_id_banner"),
+                shape = RoundedCornerShape(14.dp),
+                color = chipBg
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isDialCallerIdSearching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp,
+                            color = colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = when {
+                                isSpam -> Icons.Filled.ReportProblem
+                                hasName -> Icons.Filled.VerifiedUser
+                                else -> Icons.Filled.PersonSearch
+                            },
+                            contentDescription = null,
+                            tint = chipFg,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = when {
+                            isDialCallerIdSearching -> "Checking MengiCall Caller ID..."
+                            hasName -> buildString {
+                                append(dialCallerIdMatch?.displayName)
+                                if (!dialCallerIdMatch?.carrierOrRegion.isNullOrBlank()) {
+                                    append(" • ")
+                                    append(dialCallerIdMatch?.carrierOrRegion)
+                                }
+                            }
+                            !dialCallerIdMatch?.carrierOrRegion.isNullOrBlank() ->
+                                "${dialCallerIdMatch?.carrierOrRegion} • Tap to check Caller ID"
+                            else -> "Tap to check Caller ID"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = chipFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
 
         // Action Pills when digits are entered (smooth spring reveal)
         AnimatedVisibility(

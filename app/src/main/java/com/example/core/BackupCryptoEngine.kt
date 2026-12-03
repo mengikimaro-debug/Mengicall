@@ -128,6 +128,8 @@ object BackupCryptoEngine {
         prefsObj.put("screenShieldEnabled", payload.preferences.screenShieldEnabled)
         prefsObj.put("instantIncomingScreenEnabled", payload.preferences.instantIncomingScreenEnabled)
         prefsObj.put("simSelectionMode", payload.preferences.simSelectionMode.name)
+        prefsObj.put("hideSavedCallerNumberInCalls", payload.preferences.hideSavedCallerNumberInCalls)
+        prefsObj.put("autoCallerIdLookupEnabled", payload.preferences.autoCallerIdLookupEnabled)
         root.put("preferences", prefsObj)
 
         return root
@@ -229,7 +231,9 @@ object BackupCryptoEngine {
             highQualityRecording = prefsObj?.optBoolean("highQualityRecording", true) ?: true,
             screenShieldEnabled = prefsObj?.optBoolean("screenShieldEnabled", false) ?: false,
             instantIncomingScreenEnabled = prefsObj?.optBoolean("instantIncomingScreenEnabled", true) ?: true,
-            simSelectionMode = simMode
+            simSelectionMode = simMode,
+            hideSavedCallerNumberInCalls = prefsObj?.optBoolean("hideSavedCallerNumberInCalls", false) ?: false,
+            autoCallerIdLookupEnabled = prefsObj?.optBoolean("autoCallerIdLookupEnabled", true) ?: true
         )
 
         return VaultBackupPayload(

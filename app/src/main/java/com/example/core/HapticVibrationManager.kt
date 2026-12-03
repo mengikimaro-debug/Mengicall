@@ -8,21 +8,41 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Tactile Vibrator Manager for MengiCall.
- * Guarantees mandatory, unmistakable tactile vibration whenever a call is answered
- * and whenever a call is hung up, rejected, or disconnected remotely — using Android
- * communication vibration attributes so OEM in-call policies never suppress call feedback.
+ *
+ * Reliability guarantees:
+ * 1. Incoming call ringing NEVER uses an unmonitored hardware infinite loop (`repeat = 0`),
+ *    which on Android 13+ can remain stuck under `USAGE_RINGTONE` priority until the app process dies.
+ *    Instead, ringing runs a guarded coroutine loop of finite (`repeat = -1`) bursts with an
+ *    automatic hard timeout and live ringing-state check.
+ * 2. Answering, rejecting, missing, or disconnecting a call ALWAYS cancels incoming ringing
+ *    vibration immediately before firing the mandatory crisp answer/end tactile confirmation.
  */
 object HapticVibrationManager {
 
+    private val vibrationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val vibrationEnabled = AtomicBoolean(true)
+    private val isIncomingRingingActive = AtomicBoolean(false)
     private val lastCallAnswerPulseAtMs = AtomicLong(0L)
     private val lastCallEndPulseAtMs = AtomicLong(0L)
+
+    @Volatile
+    private var incomingRingJob: Job? = null
+
     private const val CALL_PULSE_DEBOUNCE_MS = 450L
+    private const val MAX_RING_VIBRATION_MS = 60_000L
+    private const val POST_CANCEL_SETTLE_MS = 45L
 
     fun setEnabled(enabled: Boolean) {
         vibrationEnabled.set(enabled)
@@ -58,56 +78,139 @@ object HapticVibrationManager {
 
     /**
      * MANDATORY confirmation pulse whenever an incoming or outgoing call is answered/connected.
-     * Preempts incoming ring vibration cleanly without async-cancel race conditions.
+     * Immediately stops any active incoming ring vibration first so Android 13+ USAGE_RINGTONE
+     * priority never blocks the answer pulse or leaves the vibrator stuck.
      */
     fun vibrateCallAnswered(context: Context) {
+        val appContext = context.applicationContext
+        val wasRinging = stopIncomingCallVibration(appContext)
+
         val now = SystemClock.elapsedRealtime()
         val prev = lastCallAnswerPulseAtMs.get()
         if (now - prev < CALL_PULSE_DEBOUNCE_MS) return
         if (!lastCallAnswerPulseAtMs.compareAndSet(prev, now)) return
 
-        vibrateOneShot(
-            context = context,
-            durationMs = 115L,
-            amplitude = 255,
-            isMandatoryCallEvent = true
-        )
+        if (wasRinging) {
+            vibrationScope.launch {
+                delay(POST_CANCEL_SETTLE_MS)
+                if (!isIncomingRingingActive.get()) {
+                    vibrateOneShot(
+                        context = appContext,
+                        durationMs = 115L,
+                        amplitude = 255,
+                        isMandatoryCallEvent = true
+                    )
+                }
+            }
+        } else {
+            vibrateOneShot(
+                context = appContext,
+                durationMs = 115L,
+                amplitude = 255,
+                isMandatoryCallEvent = true
+            )
+        }
     }
 
     /**
-     * MANDATORY distinct double-pulse vibration whenever a call is hung up, rejected,
-     * or disconnected by the other party / network.
+     * MANDATORY distinct finite double-pulse vibration whenever a call is hung up, rejected,
+     * missed, or disconnected by the other party / network.
+     * ALWAYS cancels incoming ringtone vibration immediately before pulsing.
      */
     fun vibrateCallEnded(context: Context) {
+        val appContext = context.applicationContext
+        val wasRinging = stopIncomingCallVibration(appContext)
+
         val now = SystemClock.elapsedRealtime()
         val prev = lastCallEndPulseAtMs.get()
         if (now - prev < CALL_PULSE_DEBOUNCE_MS) return
         if (!lastCallEndPulseAtMs.compareAndSet(prev, now)) return
 
-        vibrateWaveform(
-            context = context,
-            timings = longArrayOf(0L, 120L, 80L, 165L),
-            amplitudes = intArrayOf(0, 255, 0, 255),
-            repeat = -1,
-            isMandatoryCallEvent = true,
-            isRingtone = false
-        )
+        if (wasRinging) {
+            vibrationScope.launch {
+                delay(POST_CANCEL_SETTLE_MS)
+                if (!isIncomingRingingActive.get()) {
+                    vibrateWaveform(
+                        context = appContext,
+                        timings = longArrayOf(0L, 120L, 80L, 165L),
+                        amplitudes = intArrayOf(0, 255, 0, 255),
+                        repeat = -1,
+                        isMandatoryCallEvent = true,
+                        isRingtone = false
+                    )
+                }
+            }
+        } else {
+            vibrateWaveform(
+                context = appContext,
+                timings = longArrayOf(0L, 120L, 80L, 165L),
+                amplitudes = intArrayOf(0, 255, 0, 255),
+                repeat = -1,
+                isMandatoryCallEvent = true,
+                isRingtone = false
+            )
+        }
     }
 
-    /** Rhythmic repeating vibration while an incoming call is ringing. */
-    fun startIncomingCallVibration(context: Context) {
+    /**
+     * Guarded rhythmic vibration while an incoming call is actively ringing.
+     * Emits finite (`repeat = -1`) bursts only while [shouldContinue] returns true and
+     * automatically terminates after [MAX_RING_VIBRATION_MS], making infinite stuck vibration impossible.
+     */
+    fun startIncomingCallVibration(
+        context: Context,
+        shouldContinue: () -> Boolean = { true }
+    ) {
         if (!vibrationEnabled.get()) return
-        vibrateWaveform(
-            context = context,
-            timings = longArrayOf(0L, 420L, 260L, 420L, 950L),
-            amplitudes = intArrayOf(0, 220, 0, 255, 0),
-            repeat = 0,
-            isMandatoryCallEvent = true,
-            isRingtone = true
-        )
+        val appContext = context.applicationContext
+        stopIncomingCallVibration(appContext)
+
+        isIncomingRingingActive.set(true)
+        val startedAt = SystemClock.elapsedRealtime()
+        val job = vibrationScope.launch {
+            try {
+                while (
+                    isActive &&
+                    isIncomingRingingActive.get() &&
+                    vibrationEnabled.get() &&
+                    shouldContinue() &&
+                    (SystemClock.elapsedRealtime() - startedAt) < MAX_RING_VIBRATION_MS
+                ) {
+                    // Finite single ringing cadence (never repeat = 0)
+                    vibrateWaveform(
+                        context = appContext,
+                        timings = longArrayOf(0L, 400L, 240L, 400L),
+                        amplitudes = intArrayOf(0, 220, 0, 255),
+                        repeat = -1,
+                        isMandatoryCallEvent = true,
+                        isRingtone = true
+                    )
+                    delay(2050L)
+                }
+            } finally {
+                if (isIncomingRingingActive.compareAndSet(true, false)) {
+                    cancelVibratorHardware(appContext)
+                }
+            }
+        }
+        incomingRingJob = job
     }
 
-    /** Short notification buzz for incoming encrypted messages or pop-up alert. */
+    /**
+     * Immediately halts any ongoing incoming-call ringing loop and cancels the hardware vibrator.
+     * Returns true if ringing vibration was active when cancelled.
+     */
+    fun stopIncomingCallVibration(context: Context): Boolean {
+        val wasRinging = isIncomingRingingActive.getAndSet(false)
+        incomingRingJob?.cancel()
+        incomingRingJob = null
+        if (wasRinging) {
+            cancelVibratorHardware(context.applicationContext)
+        }
+        return wasRinging
+    }
+
+    /** Short notification buzz for incoming alerts. */
     fun vibrateNotificationPop(context: Context) {
         if (!vibrationEnabled.get()) return
         vibrateWaveform(
@@ -120,7 +223,15 @@ object HapticVibrationManager {
         )
     }
 
+    /** Hard stop for all app-driven vibrations (ringing + hardware vibrator cancel). */
     fun stopVibration(context: Context) {
+        isIncomingRingingActive.set(false)
+        incomingRingJob?.cancel()
+        incomingRingJob = null
+        cancelVibratorHardware(context.applicationContext)
+    }
+
+    private fun cancelVibratorHardware(context: Context) {
         try {
             getVibrator(context)?.cancel()
         } catch (_: Throwable) {

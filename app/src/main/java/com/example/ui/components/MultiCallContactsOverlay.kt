@@ -86,6 +86,7 @@ fun MultiCallParticipantsPanel(
     isConferenceActive: Boolean,
     canMergeCalls: Boolean,
     canSwapCalls: Boolean,
+    hideSavedNumberOnCall: Boolean = false,
     onOpenContacts: () -> Unit,
     onMergeCalls: () -> Unit,
     onSwapCalls: () -> Unit,
@@ -258,6 +259,11 @@ fun MultiCallParticipantsPanel(
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val hideLegNumber = com.example.core.CallNotificationManager.shouldHideCallerNumber(
+                            hideSetting = hideSavedNumberOnCall,
+                            callerName = leg.displayName,
+                            phoneNumber = leg.phoneNumber
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = leg.displayName,
@@ -266,13 +272,15 @@ fun MultiCallParticipantsPanel(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = leg.phoneNumber,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (!hideLegNumber && leg.phoneNumber.isNotBlank()) {
+                                Text(
+                                    text = leg.phoneNumber,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),

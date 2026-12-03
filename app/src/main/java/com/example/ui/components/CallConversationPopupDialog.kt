@@ -47,14 +47,19 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SimCard
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,9 +79,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.PhoneNumberIntel
 import com.example.data.BlockedNumberItem
 import com.example.data.CallDirection
 import com.example.data.CallLogItem
+import com.example.data.CallerIdCategory
+import com.example.data.CallerIdMatch
 import com.example.data.ContactItem
 import com.example.data.SimLineInfo
 import com.example.data.WhatsAppPresence
@@ -109,6 +117,10 @@ fun CallConversationPopupDialog(
     blockedEntry: BlockedNumberItem?,
     simLines: List<SimLineInfo>,
     whatsAppPresence: WhatsAppPresence = WhatsAppPresence(),
+    callerIdMatch: CallerIdMatch? = null,
+    isLookingUpCallerId: Boolean = false,
+    onLookupCallerId: (String) -> Unit = {},
+    onIdentifyCaller: (phone: String, name: String, category: CallerIdCategory, markAsSpam: Boolean) -> Unit = { _, _, _, _ -> },
     onCallNumber: (phone: String, name: String, explicitSimSlot: Int?) -> Unit,
     onOpenMessage: (phone: String, name: String) -> Unit,
     onOpenWhatsApp: (phone: String, useBusiness: Boolean) -> Unit = { _, _ -> },
@@ -127,6 +139,7 @@ fun CallConversationPopupDialog(
     val colorScheme = MaterialTheme.colorScheme
 
     val displayName = matchedContact?.name?.ifBlank { target.displayName }
+        ?: callerIdMatch?.takeIf { it.hasIdentifiedName }?.displayName
         ?: target.displayName.ifBlank { target.primaryPhone }
     val primaryPhone = matchedContact?.phoneNumber?.ifBlank { target.primaryPhone }
         ?: target.primaryPhone
@@ -142,6 +155,17 @@ fun CallConversationPopupDialog(
     var showClearConfirm by remember { mutableStateOf(false) }
     var showProfilePopup by remember { mutableStateOf(false) }
     var showWhatsAppChooser by remember { mutableStateOf(false) }
+    var showIdentifyDialog by remember { mutableStateOf(false) }
+    var tagNameInput by remember(primaryPhone, callerIdMatch?.displayName) {
+        mutableStateOf(callerIdMatch?.takeIf { it.hasIdentifiedName }?.displayName.orEmpty())
+    }
+    var tagCategory by remember(primaryPhone, callerIdMatch?.category) {
+        mutableStateOf(callerIdMatch?.category ?: CallerIdCategory.PERSONAL)
+    }
+    val carrierSummary = remember(primaryPhone, callerIdMatch?.carrierOrRegion) {
+        callerIdMatch?.carrierOrRegion?.ifBlank { null }
+            ?: PhoneNumberIntel.resolve(primaryPhone)?.formattedSummary.orEmpty()
+    }
 
     val sortedHistory = remember(callHistory) {
         callHistory.sortedByDescending { it.timestamp }
@@ -295,7 +319,122 @@ fun CallConversationPopupDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Caller ID Intelligence Banner for Unsaved Numbers (Lookup + Identify / Tag)
+                if (matchedContact == null && primaryPhone.isNotBlank()) {
+                    val isSpam = callerIdMatch?.isSpam == true
+                    val hasIdName = callerIdMatch?.hasIdentifiedName == true
+                    val bannerBg = when {
+                        isSpam -> extendedColors.emergencyContainer
+                        hasIdName -> colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        else -> colorScheme.surfaceVariant
+                    }
+                    val bannerAccent = when {
+                        isSpam -> extendedColors.emergency
+                        hasIdName -> colorScheme.onPrimaryContainer
+                        else -> colorScheme.primary
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("conversation_popup_caller_id_banner"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = bannerBg,
+                        border = BorderStroke(
+                            0.9.dp,
+                            if (isSpam) extendedColors.emergency.copy(alpha = 0.45f) else colorScheme.outline
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isSpam -> Icons.Filled.ReportProblem
+                                    hasIdName -> Icons.Filled.VerifiedUser
+                                    else -> Icons.Filled.PersonSearch
+                                },
+                                contentDescription = null,
+                                tint = bannerAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        isSpam -> "Spam / Scam • ${callerIdMatch?.displayName}"
+                                        hasIdName -> "${callerIdMatch?.source?.badgeLabel} • ${callerIdMatch?.category?.label}"
+                                        else -> "Unsaved Number"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isSpam) extendedColors.emergency else colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = carrierSummary.ifBlank { "Tap Check ID to search MengiCall Directory" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !isLookingUpCallerId) { onLookupCallerId(primaryPhone) }
+                                    .testTag("conversation_popup_check_id_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = colorScheme.surface
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isLookingUpCallerId) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.8.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.PersonSearch,
+                                            contentDescription = null,
+                                            tint = colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isLookingUpCallerId) "..." else "Check",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colorScheme.primary
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showIdentifyDialog = true }
+                                    .testTag("conversation_popup_tag_name_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = colorScheme.primary
+                            ) {
+                                Text(
+                                    text = if (hasIdName) "Edit" else "Tag",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 // 2. Quick Compact Action Row: Icon-only Line 1 & Line 2 + SMS, WhatsApp, Save/Edit, Block
                 Row(
@@ -748,6 +887,104 @@ fun CallConversationPopupDialog(
             dismissButton = {
                 Button(
                     onClick = { showClearConfirm = false },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.surfaceVariant,
+                        contentColor = colorScheme.onSurface
+                    )
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showIdentifyDialog) {
+        AlertDialog(
+            onDismissRequest = { showIdentifyDialog = false },
+            containerColor = colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Identify Unsaved Caller",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = buildString {
+                            append(primaryPhone)
+                            if (carrierSummary.isNotBlank()) append(" • $carrierSummary")
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = tagNameInput,
+                        onValueChange = { tagNameInput = it.take(64) },
+                        label = { Text("Caller Name") },
+                        placeholder = { Text("e.g. Juma Delivery, Vodacom Agent") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = mengiSolidTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("identify_caller_name_input")
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CallerIdCategory.entries.forEach { cat ->
+                            val selected = tagCategory == cat
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { tagCategory = cat },
+                                shape = RoundedCornerShape(12.dp),
+                                color = when {
+                                    selected && cat == CallerIdCategory.SPAM -> extendedColors.emergency
+                                    selected -> colorScheme.primary
+                                    else -> colorScheme.surfaceVariant
+                                }
+                            ) {
+                                Text(
+                                    text = cat.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) Color.White else colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = tagNameInput.trim()
+                        if (trimmed.length >= 2) {
+                            showIdentifyDialog = false
+                            onIdentifyCaller(
+                                primaryPhone,
+                                trimmed,
+                                tagCategory,
+                                tagCategory == CallerIdCategory.SPAM
+                            )
+                        }
+                    },
+                    enabled = tagNameInput.trim().length >= 2,
+                    modifier = Modifier.testTag("identify_caller_save_btn")
+                ) {
+                    Text("Save Caller ID")
+                }
+            },
+            dismissButton = {
+                Button(
+                    onClick = { showIdentifyDialog = false },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colorScheme.surfaceVariant,
                         contentColor = colorScheme.onSurface

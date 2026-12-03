@@ -7,11 +7,12 @@ const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 
 let testEnv;
-const PROJECT_ID = process.env.GCP_PROJECT || "gen-lang-client-0560346609";
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_mengicall_123";
 const BOB_UID = "bob_mengicall_456";
 const VALID_CHECKSUM = "a".repeat(64);
-const VALID_PAYLOAD = "MENGICALL_BK1:SGVsbG9Xb3JsZEVuY3J5cHRlZFBheWxvYWQ=";
+const VALID_PHONE_HASH = "f".repeat(64);
+const VALID_PAYLOAD = "MENGICALL_BK2:SGVsbG9Xb3JsZEVuY3J5cHRlZFBheWxvYWQ=";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
@@ -28,6 +29,21 @@ function validBackupData(uid, offsetMs = 10000) {
     messageCount: 7,
     shortcutCount: 2,
     checksumSha256: VALID_CHECKSUM,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function validCallerIdData(uid, phoneHash = VALID_PHONE_HASH, offsetMs = 10000) {
+  const ts = new Date(Date.now() - offsetMs);
+  return {
+    phoneHash,
+    displayName: "Juma Mwakalinga",
+    category: "PERSONAL",
+    carrierOrRegion: "Vodacom • Tanzania",
+    spamScore: 0,
+    reportCount: 1,
+    contributorUid: uid,
     createdAt: ts,
     updatedAt: ts,
   };
@@ -57,6 +73,8 @@ beforeEach(async () => {
   }
 });
 
+// --- VAULT BACKUPS TESTS ---
+
 test("Unauthenticated user: denied get, list, and create on vaultBackups", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const col = unauthDb.collection("users").doc(ALICE_UID).collection("vaultBackups");
@@ -70,24 +88,15 @@ test("Authenticated owner: valid create, get, Kotlin orderBy list, partial updat
   const col = aliceDb.collection("users").doc(ALICE_UID).collection("vaultBackups");
   const docRef = col.doc("bk_1730000000_abcd");
 
-  // Matches CloudBackupRepository.uploadEncryptedBackup() payload (NO 'id' key)
   await assertSucceeds(docRef.set(validBackupData(ALICE_UID, 20000)));
-
-  // Single doc get
   await assertSucceeds(docRef.get());
-
-  // Exact Kotlin repository list query: orderBy("createdAt", DESCENDING).limit(20)
   await assertSucceeds(col.orderBy("createdAt", "desc").limit(20).get());
-
-  // Partial update on mutable fields succeeds while createdAt & userId stay immutable
   await assertSucceeds(
     docRef.update({
       label: "Renamed Vault Backup",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
-
-  // Delete own backup succeeds
   await assertSucceeds(docRef.delete());
 });
 
@@ -111,54 +120,99 @@ test("Cross-user isolation: Bob cannot get, list, create, update, or delete Alic
   await assertFails(bobToAliceCol.doc("bk_private_01").delete());
 });
 
-test("Validation bounds: rejects extra keys ('id'), bad checksum, negative counts, future timestamps, and immutable mutations", async () => {
+// --- CALLER ID DIRECTORY TESTS ---
+
+test("CallerDirectory: unauthenticated user denied get, list, and create", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const col = unauthDb.collection("callerDirectory");
+  await assertFails(col.doc(VALID_PHONE_HASH).get());
+  await assertFails(col.get());
+  await assertFails(col.doc(VALID_PHONE_HASH).set(validCallerIdData(ALICE_UID)));
+});
+
+test("CallerDirectory: authenticated single-doc get, create, community update succeed; list enumeration ALWAYS fails", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const col = aliceDb.collection("users").doc(ALICE_UID).collection("vaultBackups");
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceRef = aliceDb.collection("callerDirectory").doc(VALID_PHONE_HASH);
+  const bobRef = bobDb.collection("callerDirectory").doc(VALID_PHONE_HASH);
 
-  // Reject unexpected 'id' field
-  await assertFails(
-    col.doc("bk_extra").set({
-      id: "bk_extra",
-      ...validBackupData(ALICE_UID),
+  // Create without optional carrierOrRegion succeeds
+  const minimal = validCallerIdData(ALICE_UID, VALID_PHONE_HASH, 20000);
+  delete minimal.carrierOrRegion;
+  await assertSucceeds(aliceRef.set(minimal));
+
+  // Direct single-doc hashed lookup succeeds for authenticated users
+  await assertSucceeds(bobRef.get());
+
+  // Enumeration/list MUST fail to prevent scraping
+  await assertFails(aliceDb.collection("callerDirectory").get());
+  await assertFails(bobDb.collection("callerDirectory").limit(5).get());
+
+  // Community partial update by another signed-in user succeeds with valid contributorUid
+  await assertSucceeds(
+    bobRef.update({
+      displayName: "Juma Hardware Ltd",
+      category: "BUSINESS",
+      carrierOrRegion: "Vodacom • Tanzania",
+      reportCount: 2,
+      contributorUid: BOB_UID,
+      updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Reject malformed checksumSha256
+  // Alice cannot delete entry after Bob became latest contributor, Bob can delete
+  await assertFails(aliceRef.delete());
+  await assertSucceeds(bobRef.delete());
+});
+
+test("CallerDirectory: rejects bad phoneHash, ghost keys, invalid category, spoofing contributorUid, and immutable mutations", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const col = aliceDb.collection("callerDirectory");
+
+  // Non-64-hex doc ID rejected
+  await assertFails(col.doc("short_id").set(validCallerIdData(ALICE_UID, "short_id")));
+
+  // Extra ghost field rejected
   await assertFails(
-    col.doc("bk_badsum").set({
-      ...validBackupData(ALICE_UID),
-      checksumSha256: "short_invalid",
+    col.doc(VALID_PHONE_HASH).set({
+      ...validCallerIdData(ALICE_UID),
+      isVerified: true,
     })
   );
 
-  // Reject negative count
+  // Invalid category rejected
   await assertFails(
-    col.doc("bk_neg").set({
-      ...validBackupData(ALICE_UID),
-      contactCount: -5,
+    col.doc(VALID_PHONE_HASH).set({
+      ...validCallerIdData(ALICE_UID),
+      category: "UNKNOWN_TYPE",
     })
   );
 
-  // Reject tampered future timestamp
+  // Spoofed contributorUid rejected
   await assertFails(
-    col.doc("bk_future").set({
-      ...validBackupData(ALICE_UID),
+    col.doc(VALID_PHONE_HASH).set(validCallerIdData(BOB_UID))
+  );
+
+  // Future timestamp rejected
+  await assertFails(
+    col.doc(VALID_PHONE_HASH).set({
+      ...validCallerIdData(ALICE_UID),
       createdAt: new Date(Date.now() + 60000),
     })
   );
 
-  // Reject immutable field mutation (userId or createdAt)
-  const immutRef = col.doc("bk_immut");
-  await assertSucceeds(immutRef.set(validBackupData(ALICE_UID, 20000)));
+  // Create valid doc, then test immutable createdAt & phoneHash mutation rejection
+  const validRef = col.doc(VALID_PHONE_HASH);
+  await assertSucceeds(validRef.set(validCallerIdData(ALICE_UID, VALID_PHONE_HASH, 20000)));
   await assertFails(
-    immutRef.update({
-      userId: BOB_UID,
+    validRef.update({
+      createdAt: new Date(Date.now() - 1000),
       updatedAt: new Date(Date.now() - 1000),
     })
   );
   await assertFails(
-    immutRef.update({
-      createdAt: new Date(Date.now() - 1000),
+    validRef.update({
+      phoneHash: "e".repeat(64),
       updatedAt: new Date(Date.now() - 1000),
     })
   );

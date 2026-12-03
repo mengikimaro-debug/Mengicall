@@ -28,9 +28,11 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +77,8 @@ fun SettingsAndVaultSheetContent(
     onToggleAutoBlockUnknown: (Boolean) -> Unit,
     onToggleAutoBlockFiveCalls: (Boolean) -> Unit,
     onToggleScreenShield: (Boolean) -> Unit,
+    onToggleHideSavedCallerNumber: (Boolean) -> Unit,
+    onToggleAutoCallerIdLookup: (Boolean) -> Unit,
     onBlockManualNumber: (String) -> Unit,
     onUnblockNumber: (String) -> Unit
 ) {
@@ -233,6 +237,24 @@ fun SettingsAndVaultSheetContent(
 
         // Call Protection & Display Settings (Pop-up View & Mengitex link run natively under Android System)
         SettingsToggleCard(
+            icon = Icons.Filled.PersonSearch,
+            title = stringResource(R.string.auto_caller_id_title),
+            subtitle = stringResource(R.string.auto_caller_id_subtitle),
+            checked = preferences.autoCallerIdLookupEnabled,
+            onCheckedChange = onToggleAutoCallerIdLookup,
+            tag = "toggle_auto_caller_id"
+        )
+
+        SettingsToggleCard(
+            icon = Icons.Filled.VisibilityOff,
+            title = stringResource(R.string.hide_saved_caller_number_title),
+            subtitle = stringResource(R.string.hide_saved_caller_number_subtitle),
+            checked = preferences.hideSavedCallerNumberInCalls,
+            onCheckedChange = onToggleHideSavedCallerNumber,
+            tag = "toggle_hide_saved_caller_number"
+        )
+
+        SettingsToggleCard(
             icon = Icons.Filled.AutoDelete,
             title = stringResource(R.string.auto_block_5_title),
             checked = preferences.autoBlockFiveCallsEnabled,
@@ -368,7 +390,8 @@ private fun SettingsToggleCard(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    tag: String
+    tag: String,
+    subtitle: String? = null
 ) {
     NextGenGlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -389,12 +412,21 @@ private fun SettingsToggleCard(
                 cornerRadius = 11.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(8.dp))
             Switch(
                 checked = checked,

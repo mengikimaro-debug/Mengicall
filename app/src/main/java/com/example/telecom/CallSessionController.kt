@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
@@ -21,7 +22,10 @@ import com.example.core.CallAudioRecorder
 import com.example.core.CallNotificationManager
 import com.example.core.CryptoManager
 import com.example.core.HapticVibrationManager
+import com.example.core.PhoneNumberIntel
 import com.example.data.CallDirection
+import com.example.data.CallerIdDirectoryRepository
+import com.example.data.CallerIdMatch
 import com.example.data.DeviceTelecomSync
 import com.example.data.MengiDatabase
 import com.example.data.MengiRepository
@@ -80,7 +84,11 @@ data class ActiveCallSession(
     val participants: List<CallParticipantItem> = emptyList(),
     val isConferenceActive: Boolean = false,
     val canMergeCalls: Boolean = false,
-    val canSwapCalls: Boolean = false
+    val canSwapCalls: Boolean = false,
+    val isSavedContact: Boolean = false,
+    val callerIdBadge: String = "",
+    val callerCarrierRegion: String = "",
+    val isSpamCaller: Boolean = false
 )
 
 /**
@@ -108,19 +116,57 @@ object CallSessionController {
 
     private val telecomCalls = CopyOnWriteArrayList<Call>()
     private val resolvedNamesByPhone = ConcurrentHashMap<String, String>()
+    private val savedContactFlagByPhone = ConcurrentHashMap<String, Boolean>()
+    private val callerIdMatchesByPhone = ConcurrentHashMap<String, CallerIdMatch>()
     private val callDirectionsById = ConcurrentHashMap<String, CallDirection>()
     private val callSimSlotsById = ConcurrentHashMap<String, Int>()
     private val callWasConnectedById = ConcurrentHashMap<String, Boolean>()
+    private val callWasRejectedLocallyById = ConcurrentHashMap<String, Boolean>()
 
-    fun cacheKnownCallerName(phoneNumber: String, callerName: String) {
+    @Volatile
+    private var autoCallerIdLookupEnabled: Boolean = true
+
+    fun setAutoCallerIdLookupEnabled(enabled: Boolean) {
+        autoCallerIdLookupEnabled = enabled
+    }
+
+    fun hasRingingCall(): Boolean {
+        val hasTelecomRinging = telecomCalls.any {
+            val st = runCatching { it.details?.state }.getOrNull()
+            st == Call.STATE_RINGING
+        }
+        if (hasTelecomRinging) return true
+        val cur = _session.value ?: return false
+        return cur.phase == CallPhase.INCOMING && !cur.isRingerSilenced
+    }
+
+    fun cacheKnownCallerName(
+        phoneNumber: String,
+        callerName: String,
+        isSavedContact: Boolean = true
+    ) {
         val raw = phoneNumber.trim()
         val cleanName = callerName.trim()
         if (raw.isBlank() || cleanName.isBlank()) return
         val norm = CryptoManager.normalizePhone(raw)
         if (CryptoManager.normalizePhone(cleanName) == norm && cleanName == raw) return
         resolvedNamesByPhone[raw] = cleanName
+        savedContactFlagByPhone[raw] = isSavedContact
         if (norm.isNotBlank()) {
             resolvedNamesByPhone[norm] = cleanName
+            savedContactFlagByPhone[norm] = isSavedContact
+        }
+    }
+
+    fun cacheCallerIdMatch(match: CallerIdMatch) {
+        val norm = match.normalizedPhone
+        if (norm.isBlank()) return
+        callerIdMatchesByPhone[norm] = match
+        if (match.phoneNumber.isNotBlank()) {
+            callerIdMatchesByPhone[match.phoneNumber.trim()] = match
+        }
+        if (match.hasIdentifiedName && savedContactFlagByPhone[norm] != true) {
+            cacheKnownCallerName(match.phoneNumber.ifBlank { norm }, match.displayName, isSavedContact = false)
         }
     }
 
@@ -131,8 +177,25 @@ object CallSessionController {
         val norm = CryptoManager.normalizePhone(raw)
         if (norm.isNotBlank()) {
             resolvedNamesByPhone[norm]?.takeIf { it.isNotBlank() && CryptoManager.normalizePhone(it) != norm }?.let { return it }
+            callerIdMatchesByPhone[norm]?.takeIf { it.hasIdentifiedName }?.let { return it.displayName }
         }
         return null
+    }
+
+    private fun isCachedSavedContact(phoneNumber: String): Boolean {
+        val raw = phoneNumber.trim()
+        if (raw.isBlank()) return false
+        if (savedContactFlagByPhone[raw] == true) return true
+        val norm = CryptoManager.normalizePhone(raw)
+        return norm.isNotBlank() && savedContactFlagByPhone[norm] == true
+    }
+
+    private fun getCachedCallerIdMeta(phoneNumber: String): CallerIdMatch? {
+        val raw = phoneNumber.trim()
+        val norm = CryptoManager.normalizePhone(raw)
+        return callerIdMatchesByPhone[norm]
+            ?: callerIdMatchesByPhone[raw]
+            ?: CallerIdDirectoryRepository.knownCallers.value[norm]
     }
 
     @Volatile
@@ -157,6 +220,18 @@ object CallSessionController {
 
     fun attachInCallService(service: MengiInCallService?) {
         boundInCallService = service
+    }
+
+    fun syncPrivacyPreferenceFromStorage(context: Context) {
+        val appContext = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            CallerIdDirectoryRepository.ensureLoaded(appContext)
+            val prefs = runCatching { UserPreferencesRepository(appContext).getSnapshot() }.getOrNull()
+            if (prefs != null) {
+                CallNotificationManager.setHideSavedCallerNumber(prefs.hideSavedCallerNumberInCalls)
+                autoCallerIdLookupEnabled = prefs.autoCallerIdLookupEnabled
+            }
+        }
     }
 
     /**
@@ -275,8 +350,27 @@ object CallSessionController {
             isScreenInteractive(appContext) &&
             !useFullScreenIntent
 
+        val hideNumber = CallNotificationManager.shouldHideCallerNumber(
+            hideSetting = CallNotificationManager.isHideSavedCallerNumberEnabled(),
+            callerName = session.callerName,
+            phoneNumber = session.phoneNumber,
+            isSavedContact = session.isSavedContact
+        )
+        val badgePrefix = when {
+            session.isSpamCaller -> "Spam / Scam"
+            !session.isSavedContact && session.callerIdBadge.isNotBlank() -> session.callerIdBadge
+            else -> ""
+        }
         val statusText = when (session.phase) {
-            CallPhase.INCOMING -> "Incoming call • ${session.simSlotLabel} • ${session.phoneNumber}"
+            CallPhase.INCOMING -> buildString {
+                append(if (badgePrefix.isNotBlank()) badgePrefix else "Incoming call")
+                append(" • ")
+                append(session.simSlotLabel)
+                if (!hideNumber && session.phoneNumber.isNotBlank() && session.callerName != session.phoneNumber) {
+                    append(" • ")
+                    append(session.phoneNumber)
+                }
+            }
             CallPhase.DIALING -> "Dialing • ${session.simSlotLabel}"
             CallPhase.HOLDING -> "Call on hold • ${session.simSlotLabel}"
             CallPhase.ACTIVE -> "Ongoing call • ${session.simSlotLabel}"
@@ -301,7 +395,9 @@ object CallSessionController {
                     callerName = session.callerName,
                     phoneNumber = session.phoneNumber,
                     simSlotLabel = session.simSlotLabel,
-                    useFullScreenIntent = useFullScreenIntent
+                    useFullScreenIntent = useFullScreenIntent,
+                    isSavedContact = session.isSavedContact,
+                    callerBadge = badgePrefix
                 )
             } else {
                 CallNotificationManager.showActiveCallPopupNotification(
@@ -336,7 +432,9 @@ object CallSessionController {
                     callerName = session.callerName,
                     phoneNumber = session.phoneNumber,
                     simSlotLabel = session.simSlotLabel,
-                    useFullScreenIntent = useFullScreenIntent
+                    useFullScreenIntent = useFullScreenIntent,
+                    isSavedContact = session.isSavedContact,
+                    callerBadge = badgePrefix
                 )
             }
             else -> {
@@ -371,7 +469,9 @@ object CallSessionController {
                     callerName = session.callerName,
                     phoneNumber = session.phoneNumber,
                     simSlotLabel = session.simSlotLabel,
-                    useFullScreenIntent = useFullScreenIntent
+                    useFullScreenIntent = useFullScreenIntent,
+                    isSavedContact = session.isSavedContact,
+                    callerBadge = badgePrefix
                 )
             } else {
                 CallNotificationManager.showActiveCallPopupNotification(
@@ -391,6 +491,15 @@ object CallSessionController {
     private fun extractNumber(call: Call): String =
         call.details?.handle?.schemeSpecificPart.orEmpty().trim().ifBlank { "Unknown Number" }
 
+    private fun extractTelecomCnapName(call: Call?, rawNumber: String): String? {
+        val details = call?.details ?: return null
+        val callerCnap = runCatching { details.callerDisplayName?.trim() }.getOrNull()
+        if (!callerCnap.isNullOrBlank() && callerCnap != rawNumber) {
+            return callerCnap
+        }
+        return null
+    }
+
     private fun extractTelecomDisplayName(call: Call, rawNumber: String): String? {
         val details = call.details ?: return null
         val contactName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -401,20 +510,70 @@ object CallSessionController {
         if (!contactName.isNullOrBlank() && contactName != rawNumber) {
             return contactName
         }
-        val callerCnap = runCatching { details.callerDisplayName?.trim() }.getOrNull()
-        if (!callerCnap.isNullOrBlank() && callerCnap != rawNumber) {
-            return callerCnap
-        }
-        return null
+        return extractTelecomCnapName(call, rawNumber)
     }
 
     private fun resolveBestDisplayName(call: Call, rawNumber: String): String {
         getCachedCallerName(rawNumber)?.let { return it }
-        extractTelecomDisplayName(call, rawNumber)?.let { telecomName ->
-            cacheKnownCallerName(rawNumber, telecomName)
-            return telecomName
+        val details = call.details
+        val contactName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { details?.contactDisplayName?.trim() }.getOrNull()
+        } else {
+            null
+        }
+        if (!contactName.isNullOrBlank() && contactName != rawNumber) {
+            cacheKnownCallerName(rawNumber, contactName, isSavedContact = true)
+            return contactName
+        }
+        extractTelecomCnapName(call, rawNumber)?.let { cnap ->
+            cacheKnownCallerName(rawNumber, cnap, isSavedContact = false)
+            return cnap
         }
         return rawNumber
+    }
+
+    private data class ResolvedCallerIdentity(
+        val displayName: String,
+        val isSavedContact: Boolean,
+        val callerIdBadge: String = "",
+        val carrierOrRegion: String = "",
+        val isSpamCaller: Boolean = false
+    )
+
+    private fun resolveInstantIdentity(call: Call?, rawNumber: String): ResolvedCallerIdentity {
+        val cleaned = rawNumber.trim()
+        val intelSummary = PhoneNumberIntel.resolve(cleaned)?.formattedSummary.orEmpty()
+        val saved = isCachedSavedContact(cleaned)
+        if (saved) {
+            val name = getCachedCallerName(cleaned) ?: cleaned
+            return ResolvedCallerIdentity(
+                displayName = name,
+                isSavedContact = true,
+                callerIdBadge = "",
+                carrierOrRegion = intelSummary,
+                isSpamCaller = false
+            )
+        }
+        val cachedMatch = getCachedCallerIdMeta(cleaned)
+        if (cachedMatch != null && cachedMatch.hasIdentifiedName) {
+            return ResolvedCallerIdentity(
+                displayName = cachedMatch.displayName,
+                isSavedContact = false,
+                callerIdBadge = if (cachedMatch.isSpam) "Spam / Scam" else cachedMatch.source.badgeLabel,
+                carrierOrRegion = cachedMatch.carrierOrRegion.ifBlank { intelSummary },
+                isSpamCaller = cachedMatch.isSpam
+            )
+        }
+        val bestName = if (call != null) resolveBestDisplayName(call, cleaned) else (getCachedCallerName(cleaned) ?: cleaned)
+        val hasCnap = call != null && !extractTelecomCnapName(call, cleaned).isNullOrBlank()
+        val isContactFromTelecom = isCachedSavedContact(cleaned)
+        return ResolvedCallerIdentity(
+            displayName = bestName,
+            isSavedContact = isContactFromTelecom,
+            callerIdBadge = if (!isContactFromTelecom && hasCnap && bestName != cleaned) "Network Caller ID" else "",
+            carrierOrRegion = intelSummary,
+            isSpamCaller = false
+        )
     }
 
     private suspend fun lookupAndCacheCallerName(appContext: Context, call: Call?, rawNumber: String): String {
@@ -422,19 +581,39 @@ object CallSessionController {
         if (cleaned.isBlank() || cleaned == "Unknown Number") {
             return call?.let { extractTelecomDisplayName(it, cleaned) } ?: cleaned
         }
-        getCachedCallerName(cleaned)?.let { return it }
 
-        val resolved = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        // 1. Check saved Vault & Device Contacts first (marks isSavedContact = true)
+        val savedName = kotlinx.coroutines.withContext(Dispatchers.IO) {
             val repo = MengiRepository(MengiDatabase.getInstance(appContext))
             repo.findContactNameByPhone(cleaned)
                 ?: DeviceTelecomSync.findDeviceContactNameByPhone(appContext, cleaned)
-                ?: call?.let { extractTelecomDisplayName(it, cleaned) }
         }
-        if (!resolved.isNullOrBlank() && resolved != cleaned) {
-            cacheKnownCallerName(cleaned, resolved)
-            return resolved
+        if (!savedName.isNullOrBlank() && savedName != cleaned) {
+            cacheKnownCallerName(cleaned, savedName, isSavedContact = true)
+            return savedName
         }
-        return cleaned
+
+        // 2. Unsaved number -> Run Real Multi-Layer Caller ID (Local Cache + PhoneLookup + Carrier CNAP + MengiCall Cloud Directory + Carrier Intel)
+        val cnapHint = extractTelecomCnapName(call, cleaned)
+        val match = CallerIdDirectoryRepository.lookupCaller(
+            context = appContext,
+            phoneNumber = cleaned,
+            carrierCnapHint = cnapHint,
+            allowCloudLookup = autoCallerIdLookupEnabled
+        )
+        if (match != null) {
+            cacheCallerIdMatch(match)
+            if (match.hasIdentifiedName) {
+                return match.displayName
+            }
+        }
+
+        val telecomFallback = call?.let { extractTelecomDisplayName(it, cleaned) }
+        if (!telecomFallback.isNullOrBlank() && telecomFallback != cleaned) {
+            cacheKnownCallerName(cleaned, telecomFallback, isSavedContact = false)
+            return telecomFallback
+        }
+        return getCachedCallerName(cleaned) ?: cleaned
     }
 
     private fun isConferenceParent(call: Call): Boolean {
@@ -514,10 +693,11 @@ object CallSessionController {
         }
 
         val primaryNum = extractNumber(primary)
+        val primaryIdentity = resolveInstantIdentity(primary, primaryNum)
         val primaryName = if (isConf && participantList.size >= 2) {
             "Conference Call (${participantList.size})"
         } else {
-            resolveBestDisplayName(primary, primaryNum)
+            primaryIdentity.displayName
         }
         val primaryPhase = mapTelecomState(primary.details.state)
 
@@ -529,7 +709,11 @@ object CallSessionController {
                 participants = participantList,
                 isConferenceActive = isConf,
                 canMergeCalls = canMerge && !(isConf && topLevelCalls.size == 1),
-                canSwapCalls = canSwap
+                canSwapCalls = canSwap,
+                isSavedContact = if (isConf) false else primaryIdentity.isSavedContact,
+                callerIdBadge = if (isConf) "" else primaryIdentity.callerIdBadge,
+                callerCarrierRegion = if (isConf) "" else primaryIdentity.carrierOrRegion,
+                isSpamCaller = if (isConf) false else primaryIdentity.isSpamCaller
             )
         }
         _session.value?.let { updated ->
@@ -545,14 +729,14 @@ object CallSessionController {
         val appContext = context.applicationContext
         val number = extractNumber(call)
         extractTelecomDisplayName(call, number)?.let { telecomName ->
-            cacheKnownCallerName(number, telecomName)
+            val isContact = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                !runCatching { call.details?.contactDisplayName?.trim() }.getOrNull().isNullOrBlank()
+            cacheKnownCallerName(number, telecomName, isSavedContact = isContact)
         }
         rebuildTelecomMultiCallState(appContext)
         scope.launch {
-            val resolvedName = lookupAndCacheCallerName(appContext, call, number)
-            if (resolvedName != number) {
-                rebuildTelecomMultiCallState(appContext)
-            }
+            lookupAndCacheCallerName(appContext, call, number)
+            rebuildTelecomMultiCallState(appContext)
         }
     }
 
@@ -594,11 +778,12 @@ object CallSessionController {
             // Second/multi-call added while already in a call: keep session active & show both callers
             rebuildTelecomMultiCallState(appContext)
             if (isIncoming) {
-                HapticVibrationManager.startIncomingCallVibration(appContext)
+                HapticVibrationManager.startIncomingCallVibration(appContext) { hasRingingCall() }
             }
         } else {
             // Publish call session synchronously (0ms delay) so incoming/outgoing calls appear immediately
-            val bestInitialName = resolveBestDisplayName(call, number)
+            val instantIdentity = resolveInstantIdentity(call, number)
+            val bestInitialName = instantIdentity.displayName
             val initialParticipant = CallParticipantItem(
                 id = cid,
                 displayName = bestInitialName,
@@ -616,12 +801,16 @@ object CallSessionController {
                 isRealTelecomCall = true,
                 isTestPreview = false,
                 isOutgoing = !isIncoming,
-                participants = listOf(initialParticipant)
+                participants = listOf(initialParticipant),
+                isSavedContact = instantIdentity.isSavedContact,
+                callerIdBadge = instantIdentity.callerIdBadge,
+                callerCarrierRegion = instantIdentity.carrierOrRegion,
+                isSpamCaller = instantIdentity.isSpamCaller
             )
             _session.value = initialSession
 
             if (isIncoming) {
-                HapticVibrationManager.startIncomingCallVibration(appContext)
+                HapticVibrationManager.startIncomingCallVibration(appContext) { hasRingingCall() }
                 if (lockedOrOff) {
                     // Screen is locked/off -> wake screen & surface single lockscreen call screen
                     acquireIncomingWakeLock(appContext)
@@ -651,38 +840,41 @@ object CallSessionController {
             }
         }
 
-        // Resolve encrypted Vault + Device Phonebook contact name asynchronously and update in-place
+        // Resolve encrypted Vault + Device Phonebook + Live MengiCall Caller ID asynchronously and update in-place
         scope.launch {
             val resolvedName = lookupAndCacheCallerName(appContext, call, number)
-            if (resolvedName != number) {
-                if (telecomCalls.isNotEmpty()) {
-                    rebuildTelecomMultiCallState(appContext)
-                } else {
-                    var updatedSession: ActiveCallSession? = null
-                    val normTarget = CryptoManager.normalizePhone(number)
-                    _session.update { cur ->
-                        if (cur != null && (cur.phoneNumber == number || CryptoManager.normalizePhone(cur.phoneNumber) == normTarget)) {
-                            cur.copy(
-                                callerName = resolvedName,
-                                participants = cur.participants.map { p ->
-                                    if (p.phoneNumber == number || CryptoManager.normalizePhone(p.phoneNumber) == normTarget) {
-                                        p.copy(displayName = resolvedName)
-                                    } else {
-                                        p
-                                    }
+            val refreshedIdentity = resolveInstantIdentity(call, number)
+            if (telecomCalls.isNotEmpty()) {
+                rebuildTelecomMultiCallState(appContext)
+            } else {
+                var updatedSession: ActiveCallSession? = null
+                val normTarget = CryptoManager.normalizePhone(number)
+                _session.update { cur ->
+                    if (cur != null && (cur.phoneNumber == number || CryptoManager.normalizePhone(cur.phoneNumber) == normTarget)) {
+                        cur.copy(
+                            callerName = resolvedName.ifBlank { refreshedIdentity.displayName },
+                            isSavedContact = refreshedIdentity.isSavedContact,
+                            callerIdBadge = refreshedIdentity.callerIdBadge,
+                            callerCarrierRegion = refreshedIdentity.carrierOrRegion,
+                            isSpamCaller = refreshedIdentity.isSpamCaller,
+                            participants = cur.participants.map { p ->
+                                if (p.phoneNumber == number || CryptoManager.normalizePhone(p.phoneNumber) == normTarget) {
+                                    p.copy(displayName = resolvedName.ifBlank { refreshedIdentity.displayName })
+                                } else {
+                                    p
                                 }
-                            ).also { updatedSession = it }
-                        } else {
-                            cur
-                        }
+                            }
+                        ).also { updatedSession = it }
+                    } else {
+                        cur
                     }
-                    updatedSession?.let { updated ->
-                        syncSingleCallNotification(
-                            appContext = appContext,
-                            session = updated,
-                            useFullScreenIntent = false
-                        )
-                    }
+                }
+                updatedSession?.let { updated ->
+                    syncSingleCallNotification(
+                        appContext = appContext,
+                        session = updated,
+                        useFullScreenIntent = false
+                    )
                 }
             }
         }
@@ -723,6 +915,101 @@ object CallSessionController {
         }
     }
 
+    private fun isCallMissed(call: Call?, snapshot: ActiveCallSession?): Boolean {
+        if (call != null) {
+            val disconnectCode = runCatching { call.details?.disconnectCause?.code }.getOrNull()
+            if (disconnectCode == DisconnectCause.MISSED) return true
+            if (disconnectCode == DisconnectCause.REJECTED || disconnectCode == DisconnectCause.LOCAL) return false
+
+            val cid = callId(call)
+            val initialDir = callDirectionsById[cid]
+            val wasConnected = callWasConnectedById[cid] == true
+            val wasRejectedLocally = callWasRejectedLocallyById[cid] == true
+            if (initialDir == CallDirection.INCOMING && !wasConnected && !wasRejectedLocally) {
+                return true
+            }
+            return false
+        }
+        return snapshot != null &&
+            !snapshot.isOutgoing &&
+            snapshot.phase == CallPhase.INCOMING &&
+            snapshot.elapsedSeconds == 0L
+    }
+
+    private fun postMissedCallNotificationWithResolvedName(
+        appContext: Context,
+        initialName: String,
+        phoneNumber: String,
+        simSlotLabel: String? = null,
+        explicitCount: Int? = null
+    ) {
+        val cleanPhone = phoneNumber.trim()
+        val cachedOrInitial = getCachedCallerName(cleanPhone) ?: initialName.ifBlank { cleanPhone }
+        val savedInitially = isCachedSavedContact(cleanPhone)
+        CallNotificationManager.showMissedCallNotification(
+            context = appContext,
+            callerName = cachedOrInitial,
+            phoneNumber = cleanPhone,
+            simSlotLabel = simSlotLabel,
+            explicitCount = explicitCount,
+            isSilentUpdate = false,
+            isSavedContact = savedInitially
+        )
+        // If we don't yet have a saved contact or Caller ID name, resolve from Vault + Contacts + Cloud Caller ID and update silently
+        if (cleanPhone.isNotBlank() && cleanPhone != "Unknown Number" &&
+            (cachedOrInitial.isBlank() || CryptoManager.normalizePhone(cachedOrInitial) == CryptoManager.normalizePhone(cleanPhone))
+        ) {
+            scope.launch {
+                val resolved = lookupAndCacheCallerName(appContext, null, cleanPhone)
+                if (resolved.isNotBlank() && resolved != cleanPhone) {
+                    CallNotificationManager.showMissedCallNotification(
+                        context = appContext,
+                        callerName = resolved,
+                        phoneNumber = cleanPhone,
+                        simSlotLabel = simSlotLabel,
+                        explicitCount = explicitCount,
+                        isSilentUpdate = true,
+                        isSavedContact = isCachedSavedContact(cleanPhone)
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Handles Android Telecom's official [TelecomManager.ACTION_SHOW_MISSED_CALLS_NOTIFICATION]
+     * broadcast sent to the Default Phone App whenever missed calls occur or are cleared.
+     */
+    fun handleSystemMissedCallsBroadcast(
+        context: Context,
+        missedCount: Int,
+        phoneNumber: String?
+    ) {
+        val appContext = context.applicationContext
+        // Ensure no lingering ringing vibration can ever survive a missed-call broadcast
+        if (!hasRingingCall()) {
+            HapticVibrationManager.stopIncomingCallVibration(appContext)
+        }
+        if (missedCount <= 0) {
+            CallNotificationManager.dismissMissedCallNotifications(appContext)
+            return
+        }
+        val cleanPhone = phoneNumber.orEmpty().trim()
+        val displayInitial = if (cleanPhone.isNotBlank()) {
+            getCachedCallerName(cleanPhone) ?: cleanPhone
+        } else {
+            if (missedCount == 1) "Unknown Caller" else "$missedCount missed calls"
+        }
+        postMissedCallNotificationWithResolvedName(
+            appContext = appContext,
+            initialName = displayInitial,
+            phoneNumber = cleanPhone,
+            simSlotLabel = null,
+            explicitCount = missedCount
+        )
+        _callHistoryRevision.value = _callHistoryRevision.value + 1L
+    }
+
     fun onSystemCallStateChanged(context: Context, call: Call, state: Int) {
         if (!telecomCalls.contains(call)) return
         val appContext = context.applicationContext
@@ -735,13 +1022,24 @@ object CallSessionController {
         }
 
         if (mappedPhase == CallPhase.ENDED) {
-            val finalDirection = resolveFinalDirection(call, _session.value)
+            val missed = isCallMissed(call, _session.value)
+            val finalDirection = if (missed) CallDirection.MISSED else resolveFinalDirection(call, _session.value)
+            val callerNumber = extractNumber(call)
+            val callerName = resolveBestDisplayName(call, callerNumber)
+            val simSlotLabel = if (callSimSlotsById[cid] == 1) "Line 2" else "Line 1"
+
             callDirectionsById.remove(cid)
             callSimSlotsById.remove(cid)
             callWasConnectedById.remove(cid)
+            callWasRejectedLocallyById.remove(cid)
             telecomCalls.remove(call)
-            // Mandatory vibration whenever a call ends or drops (remote disconnect or local hangup)
+
+            // Always halt incoming ring vibration immediately before emitting the finite end pulse
+            if (!hasRingingCall()) {
+                HapticVibrationManager.stopIncomingCallVibration(appContext)
+            }
             HapticVibrationManager.vibrateCallEnded(appContext)
+
             if (telecomCalls.isEmpty()) {
                 activeTelecomCall = null
                 finalizeCallSession(appContext, finalDirection)
@@ -749,14 +1047,25 @@ object CallSessionController {
                 // Keep remaining multi-call participant(s) alive and unhold if needed
                 rebuildTelecomMultiCallState(appContext)
             }
+
+            if (missed) {
+                postMissedCallNotificationWithResolvedName(
+                    appContext = appContext,
+                    initialName = callerName,
+                    phoneNumber = callerNumber,
+                    simSlotLabel = simSlotLabel
+                )
+            }
             return
         }
 
+        if (!hasRingingCall()) {
+            HapticVibrationManager.stopIncomingCallVibration(appContext)
+        }
         rebuildTelecomMultiCallState(appContext)
 
         if (mappedPhase == CallPhase.ACTIVE) {
-            // Mandatory vibration the moment a call connects/answers (never call stopVibration here,
-            // which would cancel the answer pulse mid-flight!)
+            // Mandatory vibration the moment a call connects/answers (stops ring loop cleanly first)
             if (!wasAlreadyConnected) {
                 HapticVibrationManager.vibrateCallAnswered(appContext)
             }
@@ -767,12 +1076,22 @@ object CallSessionController {
 
     fun onSystemCallRemoved(context: Context, call: Call) {
         val cid = callId(call)
-        val finalDirection = resolveFinalDirection(call, _session.value)
+        val appContext = context.applicationContext
+        val missed = isCallMissed(call, _session.value)
+        val finalDirection = if (missed) CallDirection.MISSED else resolveFinalDirection(call, _session.value)
+        val callerNumber = extractNumber(call)
+        val callerName = resolveBestDisplayName(call, callerNumber)
+        val simSlotLabel = if (callSimSlotsById[cid] == 1) "Line 2" else "Line 1"
+
         callDirectionsById.remove(cid)
         callSimSlotsById.remove(cid)
         callWasConnectedById.remove(cid)
+        callWasRejectedLocallyById.remove(cid)
         val wasTracked = telecomCalls.remove(call)
-        val appContext = context.applicationContext
+
+        if (!hasRingingCall()) {
+            HapticVibrationManager.stopIncomingCallVibration(appContext)
+        }
         if (wasTracked) {
             HapticVibrationManager.vibrateCallEnded(appContext)
         }
@@ -780,9 +1099,21 @@ object CallSessionController {
             activeTelecomCall = null
             if (_session.value != null) {
                 finalizeCallSession(appContext, finalDirection)
+            } else {
+                boundInCallService?.demoteForeground()
+                CallNotificationManager.dismissCallNotification(appContext)
             }
         } else {
             rebuildTelecomMultiCallState(appContext)
+        }
+
+        if (wasTracked && missed) {
+            postMissedCallNotificationWithResolvedName(
+                appContext = appContext,
+                initialName = callerName,
+                phoneNumber = callerNumber,
+                simSlotLabel = simSlotLabel
+            )
         }
     }
 
@@ -919,7 +1250,7 @@ object CallSessionController {
             participants = listOf(initialParticipant)
         )
         _session.value = previewSession
-        HapticVibrationManager.startIncomingCallVibration(appContext)
+        HapticVibrationManager.startIncomingCallVibration(appContext) { hasRingingCall() }
         // Strictly cancel any duplicate system heads-up banner while app is open
         syncSingleCallNotification(
             appContext = appContext,
@@ -983,6 +1314,7 @@ object CallSessionController {
 
     fun endOrRejectCall(context: Context) {
         val appContext = context.applicationContext
+        HapticVibrationManager.stopIncomingCallVibration(appContext)
         HapticVibrationManager.vibrateCallEnded(appContext)
         val current = _session.value
         val activeCallRef = activeTelecomCall
@@ -991,6 +1323,7 @@ object CallSessionController {
             callsSnapshot.forEach { call ->
                 try {
                     if (mapTelecomState(call.details.state) == CallPhase.INCOMING) {
+                        callWasRejectedLocallyById[callId(call)] = true
                         call.reject(false, null)
                     } else {
                         call.disconnect()
@@ -1003,6 +1336,7 @@ object CallSessionController {
             val call = activeTelecomCall
             if (call != null) {
                 if (current?.phase == CallPhase.INCOMING) {
+                    callWasRejectedLocallyById[callId(call)] = true
                     call.reject(false, null)
                 } else {
                     call.disconnect()
@@ -1379,7 +1713,16 @@ object CallSessionController {
     }
 
     private fun finalizeCallSession(context: Context, fallbackDirection: CallDirection) {
-        val snapshot = _session.value ?: return
+        val appContext = context.applicationContext
+        val snapshot = _session.value
+        // Always stop any incoming ringing vibration and dismiss ongoing call notification
+        // even if session was already cleared by an earlier Telecom callback.
+        HapticVibrationManager.stopIncomingCallVibration(appContext)
+        if (snapshot == null) {
+            boundInCallService?.demoteForeground()
+            CallNotificationManager.dismissCallNotification(appContext)
+            return
+        }
         _session.value = null
         timerJob?.cancel()
         timerJob = null
@@ -1387,12 +1730,13 @@ object CallSessionController {
         callDirectionsById.clear()
         callSimSlotsById.clear()
         callWasConnectedById.clear()
+        callWasRejectedLocallyById.clear()
         activeTelecomCall = null
         releaseIncomingWakeLock()
 
-        HapticVibrationManager.vibrateCallEnded(context)
+        HapticVibrationManager.vibrateCallEnded(appContext)
         boundInCallService?.demoteForeground()
-        CallNotificationManager.dismissCallNotification(context)
+        CallNotificationManager.dismissCallNotification(appContext)
 
         val rec = audioRecorder?.stopRecording()
         val hasDeviceCallLogAccess = com.example.data.DeviceTelecomSync.hasReadCallLogPermission(context)

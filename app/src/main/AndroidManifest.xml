@@ -170,10 +170,19 @@
             </intent-filter>
         </service>
 
-        <!-- Pop-up Notification Actions Receiver (Answer Pop-up, Hang Up, Mute) -->
+        <!-- Pop-up Notification Actions Receiver (Answer Pop-up, Hang Up, Mute, Call Back Missed) -->
         <receiver
             android:name=".telecom.CallNotificationActionReceiver"
             android:exported="false" />
+
+        <!-- Official Android Telecom Missed Call Broadcast Receiver (required for Default Phone App) -->
+        <receiver
+            android:name=".telecom.MissedCallNotificationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.action.SHOW_MISSED_CALLS_NOTIFICATION" />
+            </intent-filter>
+        </receiver>
 
         <!-- Boot & Update Receiver to keep Call Protection & Channels Ready Immediately -->
         <receiver
