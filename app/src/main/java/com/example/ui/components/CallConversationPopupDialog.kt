@@ -426,7 +426,7 @@ fun CallConversationPopupDialog(
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(
-                                if (blockedEntry != null) extendedColors.emergency
+                                if (blockedEntry != null) extendedColors.solidEmergencyBg
                                 else extendedColors.emergencyContainer
                             )
                             .nextGenPressScale(pressedScale = 0.86f) {
@@ -738,7 +738,7 @@ fun CallConversationPopupDialog(
                         onClearAllCallerHistory(allNumbers, displayName)
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = extendedColors.emergency,
+                        containerColor = extendedColors.solidEmergencyBg,
                         contentColor = Color.White
                     )
                 ) {
@@ -769,27 +769,40 @@ private fun ConversationSingleCallLogCard(
 ) {
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
-    val (dirIcon, dirColor, dirLabel) = when (log.direction) {
-        CallDirection.INCOMING -> Triple(
-            Icons.AutoMirrored.Filled.CallReceived,
-            extendedColors.incomingAccent,
-            "Incoming"
-        )
-        CallDirection.OUTGOING -> Triple(
-            Icons.AutoMirrored.Filled.CallMade,
-            colorScheme.primary,
-            "Outgoing"
-        )
-        CallDirection.MISSED -> Triple(
-            Icons.AutoMirrored.Filled.CallMissed,
-            extendedColors.missedAccent,
-            "Missed"
-        )
-        CallDirection.BLOCKED -> Triple(
-            Icons.Filled.Shield,
-            extendedColors.missedAccent,
-            "Blocked"
-        )
+    val dirIcon: androidx.compose.ui.graphics.vector.ImageVector
+    val dirBgColor: Color
+    val dirIconTint: Color
+    val dirLabelColor: Color
+    val dirLabel: String
+    when (log.direction) {
+        CallDirection.INCOMING -> {
+            dirIcon = Icons.AutoMirrored.Filled.CallReceived
+            dirBgColor = extendedColors.solidIncomingBg
+            dirIconTint = Color.White
+            dirLabelColor = colorScheme.onSurface
+            dirLabel = "Incoming"
+        }
+        CallDirection.OUTGOING -> {
+            dirIcon = Icons.AutoMirrored.Filled.CallMade
+            dirBgColor = colorScheme.primaryContainer
+            dirIconTint = colorScheme.onPrimaryContainer
+            dirLabelColor = colorScheme.onSurface
+            dirLabel = "Outgoing"
+        }
+        CallDirection.MISSED -> {
+            dirIcon = Icons.AutoMirrored.Filled.CallMissed
+            dirBgColor = extendedColors.solidEmergencyBg
+            dirIconTint = Color.White
+            dirLabelColor = extendedColors.missedAccent
+            dirLabel = "Missed"
+        }
+        CallDirection.BLOCKED -> {
+            dirIcon = Icons.Filled.Shield
+            dirBgColor = extendedColors.solidEmergencyBg
+            dirIconTint = Color.White
+            dirLabelColor = extendedColors.missedAccent
+            dirLabel = "Blocked"
+        }
     }
 
     Surface(
@@ -811,13 +824,13 @@ private fun ConversationSingleCallLogCard(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(dirColor),
+                    .background(dirBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = dirIcon,
                     contentDescription = dirLabel,
-                    tint = Color.White,
+                    tint = dirIconTint,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -836,11 +849,7 @@ private fun ConversationSingleCallLogCard(
                     Text(
                         text = dirLabel,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (log.direction == CallDirection.MISSED || log.direction == CallDirection.BLOCKED) {
-                            dirColor
-                        } else {
-                            colorScheme.onSurface
-                        }
+                        color = dirLabelColor
                     )
                     SimCallMiniBadgePill(simSlot = resolvedLogSimSlot)
                 }

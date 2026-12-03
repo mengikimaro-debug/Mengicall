@@ -611,7 +611,7 @@ internal fun SystemAllAuthorityStudioCard(
                     onClick = onUpgradeSystemAll,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = matteAccent,
+                        containerColor = colorScheme.primary,
                         contentColor = colorScheme.onPrimary
                     ),
                     modifier = Modifier
@@ -858,8 +858,8 @@ internal fun GithubReleaseChannelCard(
                         enabled = GitHubAppUpdater.normalizeRepoSlug(repoInput).isNotBlank(),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = matteAccent,
-                            contentColor = Color.White
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

@@ -592,6 +592,11 @@ private fun DurationPerContactChartCard(
                             if (isSelected) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceVariant
                         )
+                        .border(
+                            0.85.dp,
+                            if (isSelected) primaryColor else extendedColors.cardBorder,
+                            RoundedCornerShape(14.dp)
+                        )
                         .clickable { onSelectIndex(index) }
                         .padding(horizontal = 8.dp, vertical = 7.dp)
                         .testTag("contact_duration_bar_$index"),
@@ -629,7 +634,7 @@ private fun DurationPerContactChartCard(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
@@ -691,7 +696,7 @@ private fun DurationPerContactChartCard(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(extendedColors.incomingAccent)
+                                .background(extendedColors.solidIncomingBg)
                                 .clickable { onCallContact(activeStat.phoneNumber, activeStat.displayName) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -858,6 +863,7 @@ private fun DailyActivityBarChartCard(
     val selectedDay = days.getOrNull(selectedIndex)
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
+    val outlineColor = MaterialTheme.colorScheme.outline
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     NextGenGlassCard(
@@ -928,7 +934,7 @@ private fun DailyActivityBarChartCard(
                             if (day.callCount > 0) {
                                 val h = (size.height * ratio * progress).coerceAtLeast(10.dp.toPx())
                                 drawRoundRect(
-                                    color = if (isSelected) primaryColor else secondaryColor,
+                                    color = if (isSelected) primaryColor else outlineColor,
                                     topLeft = Offset(0f, size.height - h),
                                     size = Size(size.width, h),
                                     cornerRadius = corner

@@ -309,13 +309,27 @@ fun MengiCallApp(
         }
     }
 
+    val installConfirmLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        scope.launch {
+            kotlinx.coroutines.delay(900L)
+            GitHubAppUpdater.onConfirmUiDismissedIfStillInstalling()
+        }
+    }
+
     LaunchedEffect(pendingInstallConfirm?.id) {
         val pending = pendingInstallConfirm ?: return@LaunchedEffect
         GitHubAppUpdater.consumePendingConfirmIntent(pending.id)
         val launched = runCatching {
-            context.startActivity(pending.intent)
+            installConfirmLauncher.launch(pending.intent)
             true
-        }.getOrDefault(false)
+        }.getOrElse {
+            runCatching {
+                context.startActivity(pending.intent)
+                true
+            }.getOrDefault(false)
+        }
         if (!launched && !pending.apkPath.isNullOrBlank()) {
             GitHubAppUpdater.launchSystemPackageInstaller(context, java.io.File(pending.apkPath))
         }
@@ -418,6 +432,7 @@ fun MengiCallApp(
                         LiveAutoUpdateStatusStrip(
                             updateState = updateState,
                             onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
+                            onInstallAvailableRelease = viewModel::installReleaseNow,
                             onAllowInstallPermission = {
                                 runCatching {
                                     context.startActivity(
@@ -1134,7 +1149,8 @@ private fun MengiPremiumTopHeader(
                 shape = OneUiSquircleShape,
                 color = optionsBgColor,
                 tonalElevation = 0.dp,
-                shadowElevation = 0.dp
+                shadowElevation = 0.dp,
+                border = BorderStroke(0.85.dp, extendedColors.cardBorder)
             ) {
                 Box(
                     modifier = Modifier.size(48.dp),
@@ -1175,7 +1191,8 @@ private fun MengiPremiumTopHeader(
                     shape = RoundedCornerShape(28.dp),
                     color = colorScheme.surface,
                     tonalElevation = 0.dp,
-                    shadowElevation = 0.dp
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(0.9.dp, extendedColors.cardBorder)
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
@@ -1213,7 +1230,10 @@ private fun MengiPremiumTopHeader(
                             focusedContainerColor = colorScheme.surface,
                             unfocusedContainerColor = colorScheme.surface,
                             focusedBorderColor = colorScheme.surface,
-                            unfocusedBorderColor = colorScheme.surface
+                            unfocusedBorderColor = colorScheme.surface,
+                            focusedTextColor = colorScheme.onSurface,
+                            unfocusedTextColor = colorScheme.onSurface,
+                            cursorColor = colorScheme.primary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1229,6 +1249,7 @@ private fun MengiPremiumTopHeader(
 private fun LiveAutoUpdateStatusStrip(
     updateState: AppUpdateState,
     onOpenUpdates: () -> Unit,
+    onInstallAvailableRelease: (com.example.core.GitHubReleaseInfo) -> Unit,
     onAllowInstallPermission: () -> Unit
 ) {
     val label = when (updateState) {
@@ -1250,7 +1271,7 @@ private fun LiveAutoUpdateStatusStrip(
     val badgeText = when (updateState) {
         is AppUpdateState.Downloading -> "${updateState.progressPercent}%"
         is AppUpdateState.PermissionRequired -> "Allow"
-        is AppUpdateState.UpdateAvailable -> "Update"
+        is AppUpdateState.UpdateAvailable -> "Install"
         is AppUpdateState.Verifying -> "Verify"
         is AppUpdateState.Installing -> "Install"
         else -> ""
@@ -1275,17 +1296,18 @@ private fun LiveAutoUpdateStatusStrip(
                     .padding(horizontal = 16.dp, vertical = 5.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .nextGenPressScale {
-                        if (updateState is AppUpdateState.PermissionRequired) {
-                            onAllowInstallPermission()
-                        } else {
-                            onOpenUpdates()
+                        when (updateState) {
+                            is AppUpdateState.PermissionRequired -> onAllowInstallPermission()
+                            is AppUpdateState.UpdateAvailable -> onInstallAvailableRelease(updateState.release)
+                            else -> onOpenUpdates()
                         }
                     }
                     .testTag("live_auto_update_strip"),
                 shape = RoundedCornerShape(20.dp),
                 color = colorScheme.surface,
                 shadowElevation = 0.dp,
-                tonalElevation = 0.dp
+                tonalElevation = 0.dp,
+                border = BorderStroke(0.9.dp, extendedColors.cardBorder)
             ) {
                 val badgeContainer = if (updateState is AppUpdateState.PermissionRequired) {
                     colorScheme.tertiaryContainer

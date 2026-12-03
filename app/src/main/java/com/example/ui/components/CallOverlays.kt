@@ -156,11 +156,11 @@ fun PopupCallOverlayCard(
     )
 
     val (statusDotColor, statusPillBg, statusPillText) = when (session.phase) {
-        CallPhase.INCOMING -> Triple(answerGreen, answerGreenContainer, answerGreen)
+        CallPhase.INCOMING -> Triple(extendedColors.incomingAccent, answerGreenContainer, extendedColors.incomingAccent)
         CallPhase.DIALING -> Triple(colorScheme.primary, colorScheme.primaryContainer, colorScheme.onPrimaryContainer)
-        CallPhase.ACTIVE -> Triple(answerGreen, answerGreenContainer, answerGreen)
+        CallPhase.ACTIVE -> Triple(extendedColors.incomingAccent, answerGreenContainer, extendedColors.incomingAccent)
         CallPhase.HOLDING -> Triple(holdAmber, holdAmberContainer, holdAmber)
-        CallPhase.ENDED -> Triple(hangupRed, extendedColors.emergencyContainer, hangupRed)
+        CallPhase.ENDED -> Triple(extendedColors.emergency, extendedColors.emergencyContainer, extendedColors.emergency)
     }
 
     val statusLabel = when {
@@ -461,7 +461,7 @@ fun PopupCallOverlayCard(
                             label = stringResource(R.string.action_hold),
                             active = session.phase == CallPhase.HOLDING,
                             activeBg = holdAmber,
-                            activeContent = colorScheme.onPrimary,
+                            activeContent = colorScheme.onTertiary,
                             onClick = onToggleHold,
                             tag = "popup_hold_btn"
                         )
@@ -479,7 +479,7 @@ fun PopupCallOverlayCard(
                                 Icon(
                                     imageVector = Icons.Filled.CallEnd,
                                     contentDescription = stringResource(R.string.action_hangup),
-                                    tint = colorScheme.onPrimary,
+                                    tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -575,11 +575,11 @@ fun FullScreenCallOverlay(
     val solidBorderColor = extendedColors.cardBorder
 
     val phaseAuraColor = when (session.phase) {
-        CallPhase.INCOMING -> answerEmerald
-        CallPhase.ACTIVE -> answerEmerald
+        CallPhase.INCOMING -> extendedColors.incomingAccent
+        CallPhase.ACTIVE -> extendedColors.incomingAccent
         CallPhase.DIALING -> colorScheme.primary
         CallPhase.HOLDING -> extendedColors.favorite
-        CallPhase.ENDED -> declineRuby
+        CallPhase.ENDED -> extendedColors.emergency
     }
     val phaseContainerColor = when (session.phase) {
         CallPhase.INCOMING -> answerContainer
@@ -654,14 +654,14 @@ fun FullScreenCallOverlay(
                             Icon(
                                 imageVector = Icons.Filled.Lock,
                                 contentDescription = null,
-                                tint = answerEmerald,
+                                tint = extendedColors.incomingAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.call_incoming),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = answerEmerald
+                                color = extendedColors.incomingAccent
                             )
                         }
                     }
@@ -846,7 +846,7 @@ fun FullScreenCallOverlay(
                         if (session.phase == CallPhase.ACTIVE) {
                             LiveCallWaveformBars(
                                 pulse = wavePulse,
-                                tint = answerEmerald
+                                tint = extendedColors.incomingAccent
                             )
                         } else {
                             Box(
@@ -1064,7 +1064,7 @@ fun FullScreenCallOverlay(
                                         label = stringResource(R.string.action_hold),
                                         active = session.phase == CallPhase.HOLDING,
                                         activeBg = extendedColors.favorite,
-                                        activeContent = colorScheme.onPrimary,
+                                        activeContent = colorScheme.onTertiary,
                                         onClick = onToggleHold
                                     )
                                     FullCallControlTile(
@@ -1072,7 +1072,7 @@ fun FullScreenCallOverlay(
                                         label = "Add Call",
                                         active = showAddCallerPicker || session.participants.size >= 2,
                                         activeBg = answerEmerald,
-                                        activeContent = colorScheme.onPrimary,
+                                        activeContent = Color.White,
                                         onClick = { showAddCallerPicker = true }
                                     )
                                     FullCallControlTile(
@@ -1080,7 +1080,7 @@ fun FullScreenCallOverlay(
                                         label = stringResource(R.string.action_message),
                                         active = false,
                                         activeBg = extendedColors.messageIconBlue,
-                                        activeContent = colorScheme.onPrimary,
+                                        activeContent = Color.White,
                                         inactiveIconTint = extendedColors.messageIconBlue,
                                         onClick = onOpenMessage
                                     )
@@ -1128,7 +1128,7 @@ fun FullScreenCallOverlay(
                             Icon(
                                 imageVector = Icons.Filled.CallEnd,
                                 contentDescription = stringResource(R.string.action_hangup),
-                                tint = colorScheme.onPrimary,
+                                tint = Color.White,
                                 modifier = Modifier.size(26.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -1138,7 +1138,7 @@ fun FullScreenCallOverlay(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.2.sp
                                 ),
-                                color = colorScheme.onPrimary
+                                color = Color.White
                             )
                         }
                     }
@@ -1270,7 +1270,7 @@ private fun VerticalLiftCallPod(
                             Icon(
                                 imageVector = Icons.Filled.KeyboardArrowUp,
                                 contentDescription = null,
-                                tint = primaryColor,
+                                tint = if (isPulsing) extendedColors.incomingAccent else extendedColors.emergency,
                                 modifier = Modifier.size(18.dp)
                             )
                             Icon(
@@ -1364,7 +1364,7 @@ private fun VerticalLiftCallPod(
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = colorScheme.onPrimary,
+                            tint = Color.White,
                             modifier = Modifier.size(30.dp)
                         )
                     }

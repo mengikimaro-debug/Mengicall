@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.GitHubAppUpdater
 import com.example.data.AppThemeMode
 import com.example.data.MengiPreferences
 import org.junit.Assert.*
@@ -25,5 +26,18 @@ class ExampleUnitTest {
     assertFalse(AppThemeMode.LIGHT.resolveIsDark(systemIsDark = false))
     assertTrue(AppThemeMode.DARK.resolveIsDark(systemIsDark = false))
     assertTrue(AppThemeMode.DARK.resolveIsDark(systemIsDark = true))
+  }
+
+  @Test
+  fun appVersionAndAutoUpdate_areConfiguredForInPlaceUpgrades() {
+    assertEquals("com.aistudio.mengicall.vkwzqx", BuildConfig.APPLICATION_ID)
+    assertEquals("1.6.0", BuildConfig.VERSION_NAME)
+    assertEquals(10600, BuildConfig.VERSION_CODE)
+    assertTrue(MengiPreferences().autoUpdateEnabled)
+    assertTrue(GitHubAppUpdater.isNewerVersion("1.6.0", "1.5.1"))
+    assertTrue(GitHubAppUpdater.isNewerVersion("v1.6.1", "1.6.0"))
+    assertFalse(GitHubAppUpdater.isNewerVersion("1.6.0", "1.6.0"))
+    assertFalse(GitHubAppUpdater.isNewerVersion("1.5.1", "1.6.0"))
+    assertEquals("owner/repo", GitHubAppUpdater.normalizeRepoSlug("https://github.com/owner/repo.git"))
   }
 }

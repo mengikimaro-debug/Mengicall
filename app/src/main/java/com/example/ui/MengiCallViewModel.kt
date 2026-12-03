@@ -1053,7 +1053,12 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
     fun resumePendingUpdateInstallIfReady() {
         _canInstallUpdates.value = GitHubAppUpdater.canRequestPackageInstalls(appContext)
         viewModelScope.launch(safeScopeHandler) {
-            runCatching { GitHubAppUpdater.resumeInstallIfPermissionGranted(appContext) }
+            runCatching {
+                GitHubAppUpdater.resumeInstallIfPermissionGranted(
+                    context = appContext,
+                    autoUpdateEnabled = preferences.value.autoUpdateEnabled
+                )
+            }
         }
     }
 

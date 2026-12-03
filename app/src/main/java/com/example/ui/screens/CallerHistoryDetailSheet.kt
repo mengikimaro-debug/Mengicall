@@ -87,7 +87,6 @@ import com.example.ui.components.formatCallDuration
 import com.example.ui.components.formatRelativeTimestamp
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMengiColors
-import com.example.ui.theme.PhoneBlueLight
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -344,8 +343,8 @@ fun CallerHistoryDetailSheetContent(
                 ) {
                     SimCallIconWithBadge(
                         simNumber = 2,
-                        iconTint = PhoneBlueLight,
-                        badgeTextColor = PhoneBlueLight,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        badgeTextColor = MaterialTheme.colorScheme.primary,
                         size = 30.dp,
                         contentDescription = "Call on ${line2.label}"
                     )
@@ -440,7 +439,7 @@ fun CallerHistoryDetailSheetContent(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(extendedColors.incomingAccent)
+                                        .background(extendedColors.solidIncomingBg)
                                         .clickable { onCallNumber(extra, displayName, null) },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -472,7 +471,7 @@ fun CallerHistoryDetailSheetContent(
                 ) {
                     MiniStatItem("Total", callHistory.size.toString(), MaterialTheme.colorScheme.primary)
                     MiniStatItem("In", incomingCount.toString(), extendedColors.incomingAccent)
-                    MiniStatItem("Out", outgoingCount.toString(), PhoneBlueLight)
+                    MiniStatItem("Out", outgoingCount.toString(), MaterialTheme.colorScheme.primary)
                     MiniStatItem("Missed", missedCount.toString(), extendedColors.missedAccent)
                     MiniStatItem("Time", formatCompactTalkDuration(totalDurationSec), MaterialTheme.colorScheme.onSurface)
                 }
@@ -643,7 +642,7 @@ fun CallerHistoryDetailSheetContent(
                         onClearAllCallerHistory(allNumbers, displayName)
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = extendedColors.emergency,
+                        containerColor = extendedColors.solidEmergencyBg,
                         contentColor = Color.White
                     )
                 ) {
@@ -681,7 +680,7 @@ fun CallerHistoryDetailSheetContent(
                         onClose()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = extendedColors.emergency,
+                        containerColor = extendedColors.solidEmergencyBg,
                         contentColor = Color.White
                     )
                 ) {
@@ -709,27 +708,41 @@ private fun CallerHistoryLogItemRow(
     onDelete: () -> Unit
 ) {
     val extendedColors = LocalMengiColors.current
-    val (dirIcon, dirColor, dirText) = when (item.direction) {
-        CallDirection.INCOMING -> Triple(
-            Icons.AutoMirrored.Filled.CallReceived,
-            extendedColors.incomingAccent,
-            "Incoming"
-        )
-        CallDirection.OUTGOING -> Triple(
-            Icons.AutoMirrored.Filled.CallMade,
-            MaterialTheme.colorScheme.primary,
-            "Outgoing"
-        )
-        CallDirection.MISSED -> Triple(
-            Icons.AutoMirrored.Filled.CallMissed,
-            extendedColors.missedAccent,
-            "Missed"
-        )
-        CallDirection.BLOCKED -> Triple(
-            Icons.Filled.Shield,
-            extendedColors.missedAccent,
-            "Blocked"
-        )
+    val colorScheme = MaterialTheme.colorScheme
+    val dirIcon: ImageVector
+    val dirBgColor: Color
+    val dirIconTint: Color
+    val dirLabelColor: Color
+    val dirText: String
+    when (item.direction) {
+        CallDirection.INCOMING -> {
+            dirIcon = Icons.AutoMirrored.Filled.CallReceived
+            dirBgColor = extendedColors.solidIncomingBg
+            dirIconTint = Color.White
+            dirLabelColor = colorScheme.onSurface
+            dirText = "Incoming"
+        }
+        CallDirection.OUTGOING -> {
+            dirIcon = Icons.AutoMirrored.Filled.CallMade
+            dirBgColor = colorScheme.primaryContainer
+            dirIconTint = colorScheme.onPrimaryContainer
+            dirLabelColor = colorScheme.onSurface
+            dirText = "Outgoing"
+        }
+        CallDirection.MISSED -> {
+            dirIcon = Icons.AutoMirrored.Filled.CallMissed
+            dirBgColor = extendedColors.solidEmergencyBg
+            dirIconTint = Color.White
+            dirLabelColor = extendedColors.missedAccent
+            dirText = "Missed"
+        }
+        CallDirection.BLOCKED -> {
+            dirIcon = Icons.Filled.Shield
+            dirBgColor = extendedColors.solidEmergencyBg
+            dirIconTint = Color.White
+            dirLabelColor = extendedColors.missedAccent
+            dirText = "Blocked"
+        }
     }
 
     NextGenGlassCard(
@@ -746,13 +759,13 @@ private fun CallerHistoryLogItemRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(dirColor),
+                    .background(dirBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = dirIcon,
                     contentDescription = dirText,
-                    tint = Color.White,
+                    tint = dirIconTint,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -767,7 +780,7 @@ private fun CallerHistoryLogItemRow(
                     Text(
                         text = dirText,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (item.direction == CallDirection.MISSED || item.direction == CallDirection.BLOCKED) dirColor else MaterialTheme.colorScheme.onSurface
+                        color = dirLabelColor
                     )
                     SimCallMiniBadgePill(simSlot = item.simSlot ?: 0)
                     if (item.wasRecorded) {

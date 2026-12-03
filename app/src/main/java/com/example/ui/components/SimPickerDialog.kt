@@ -43,7 +43,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.example.R
 import com.example.data.SimLineInfo
 import com.example.ui.theme.LocalMengiColors
-import com.example.ui.theme.PhoneBlueLight
 
 /**
  * Compact bottom-docked horizontal Dual-SIM Calling Line Picker (Line 1 & Line 2 side-by-side).
@@ -168,37 +167,49 @@ fun SimPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     lines.forEach { sim ->
-                        val accent = if (sim.slotIndex == 0) {
+                        val isLine1 = sim.slotIndex == 0
+                        val accent = if (isLine1) {
                             extendedColors.incomingAccent
                         } else {
-                            if (extendedColors.isDark) Color(0xFFE4E6EB) else PhoneBlueLight
+                            MaterialTheme.colorScheme.primary
+                        }
+                        val pillBg = if (isLine1) {
+                            extendedColors.incomingContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
                         }
 
-                        Column(
+                        Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .clickable { onSelectLine(sim.slotIndex) }
-                                .padding(horizontal = 24.dp, vertical = 8.dp)
                                 .testTag("sim_picker_line_${sim.slotIndex + 1}"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            shape = RoundedCornerShape(18.dp),
+                            color = pillBg,
+                            border = BorderStroke(0.9.dp, extendedColors.cardBorder)
                         ) {
-                            SimCallIconWithBadge(
-                                simNumber = sim.slotIndex + 1,
-                                iconTint = accent,
-                                badgeTextColor = accent,
-                                size = 32.dp,
-                                contentDescription = "Call using ${sim.label}"
-                            )
-                            if (sim.carrierName.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = sim.carrierName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Column(
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                SimCallIconWithBadge(
+                                    simNumber = sim.slotIndex + 1,
+                                    iconTint = accent,
+                                    badgeTextColor = accent,
+                                    size = 32.dp,
+                                    contentDescription = "Call using ${sim.label}"
                                 )
+                                if (sim.carrierName.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = sim.carrierName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

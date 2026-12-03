@@ -130,34 +130,39 @@ fun RecentScreen(
                 label = "All",
                 selected = selectedFilter == RecentFilter.ALL,
                 selectedColor = scheme.primary,
+                selectedContentColor = scheme.onPrimary,
                 onClick = { onSelectFilter(RecentFilter.ALL) },
                 tag = "filter_recent_all"
             )
             RecentFilterPill(
                 label = "In",
                 selected = selectedFilter == RecentFilter.INCOMING,
-                selectedColor = extended.incomingAccent,
+                selectedColor = extended.solidIncomingBg,
+                selectedContentColor = Color.White,
                 onClick = { onSelectFilter(RecentFilter.INCOMING) },
                 tag = "filter_recent_incoming"
             )
             RecentFilterPill(
                 label = "Out",
                 selected = selectedFilter == RecentFilter.OUTGOING,
-                selectedColor = extended.indigoAccent,
+                selectedColor = extended.solidNeutralAccentBg,
+                selectedContentColor = Color.White,
                 onClick = { onSelectFilter(RecentFilter.OUTGOING) },
                 tag = "filter_recent_outgoing"
             )
             RecentFilterPill(
                 label = "Missed",
                 selected = selectedFilter == RecentFilter.MISSED,
-                selectedColor = extended.missedAccent,
+                selectedColor = extended.solidEmergencyBg,
+                selectedContentColor = Color.White,
                 onClick = { onSelectFilter(RecentFilter.MISSED) },
                 tag = "filter_recent_missed"
             )
             RecentFilterPill(
                 label = "Blocked",
                 selected = selectedFilter == RecentFilter.BLOCKED,
-                selectedColor = extended.violetAccent,
+                selectedColor = extended.solidVioletBg,
+                selectedContentColor = Color.White,
                 onClick = { onSelectFilter(RecentFilter.BLOCKED) },
                 tag = "filter_recent_blocked"
             )
@@ -245,6 +250,7 @@ private fun RecentFilterPill(
     label: String,
     selected: Boolean,
     selectedColor: Color,
+    selectedContentColor: Color,
     onClick: () -> Unit,
     tag: String,
     modifier: Modifier = Modifier
@@ -258,7 +264,7 @@ private fun RecentFilterPill(
         label = "recent_filter_bg_$tag"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) Color.White else colorScheme.onSurfaceVariant,
+        targetValue = if (selected) selectedContentColor else colorScheme.onSurfaceVariant,
         animationSpec = tween(200),
         label = "recent_filter_text_$tag"
     )
@@ -279,6 +285,7 @@ private fun RecentFilterPill(
             .testTag(tag),
         shape = RoundedCornerShape(22.dp),
         color = bgColor,
+        border = BorderStroke(0.85.dp, if (selected) selectedColor else extendedColors.cardBorder),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -292,7 +299,7 @@ private fun RecentFilterPill(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(colorScheme.onPrimary)
+                        .background(textColor)
                 )
             }
             Text(
@@ -322,7 +329,7 @@ private fun CallConversationRowCard(
     val latest = conversation.latestCall
     val latestIsMissed = latest.direction == CallDirection.MISSED
     val latestIsBlocked = latest.direction == CallDirection.BLOCKED
-    val outgoingAccent = if (extendedColors.isDark) Color(0xFFD8DBE2) else colorScheme.primary
+    val outgoingAccent = colorScheme.primary
     val directionAccent = when (latest.direction) {
         CallDirection.INCOMING -> extendedColors.incomingAccent
         CallDirection.OUTGOING -> outgoingAccent
@@ -402,7 +409,7 @@ private fun CallConversationRowCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (latestIsMissed) extendedColors.missedAccent else colorScheme.primaryContainer
+                            color = if (latestIsMissed) extendedColors.solidEmergencyBg else colorScheme.primaryContainer
                         ) {
                             Text(
                                 text = "${conversation.totalCount}",
@@ -510,15 +517,16 @@ private fun CallConversationRowCard(
                 extendedColors.incomingContainer
             }
             val callIconColor = if (resolvedSimSlot == 1) {
-                if (extendedColors.isDark) Color(0xFFE4E6EB) else colorScheme.primary
+                colorScheme.primary
             } else {
-                if (extendedColors.isDark) Color(0xFF66E09F) else extendedColors.incomingAccent
+                extendedColors.incomingAccent
             }
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(callBtnBg)
+                    .border(0.9.dp, extendedColors.cardBorder, CircleShape)
                     .nextGenPressScale(pressedScale = 0.84f, onClick = onCallBack)
                     .testTag("recent_call_btn_${conversation.normalizedPhone}"),
                 contentAlignment = Alignment.Center

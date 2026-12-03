@@ -129,7 +129,7 @@ private fun SpeedDialCard(
     onMessage: () -> Unit
 ) {
     val extendedColors = LocalMengiColors.current
-    val callButtonColor = if (contact.isEmergency) extendedColors.emergency else extendedColors.incomingAccent
+    val callButtonColor = if (contact.isEmergency) extendedColors.solidEmergencyBg else extendedColors.solidIncomingBg
 
     NextGenGlassCard(
         modifier = Modifier.fillMaxWidth(),

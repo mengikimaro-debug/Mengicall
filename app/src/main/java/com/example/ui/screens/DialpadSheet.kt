@@ -159,6 +159,7 @@ fun PremiumDialpadContent(
                         .testTag("dialpad_live_history_panel"),
                     shape = RoundedCornerShape(24.dp),
                     color = colorScheme.surface,
+                    border = BorderStroke(1.dp, extendedColors.cardBorder),
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp
                 ) {
@@ -286,7 +287,7 @@ fun PremiumDialpadContent(
                                                 modifier = Modifier
                                                     .size(34.dp)
                                                     .clip(CircleShape)
-                                                    .background(extendedColors.incomingAccent),
+                                                    .background(extendedColors.solidIncomingBg),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
@@ -319,6 +320,7 @@ fun PremiumDialpadContent(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             color = extendedColors.dialDisplaySurface,
+            border = BorderStroke(1.dp, extendedColors.cardBorder),
             tonalElevation = 0.dp,
             shadowElevation = 0.dp
         ) {
@@ -387,43 +389,23 @@ fun PremiumDialpadContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val savePillColors = if (extendedColors.isDark) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colorScheme.primary,
-                            contentColor = Color.White
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colorScheme.surfaceVariant,
-                            contentColor = colorScheme.onSurface
-                        )
-                    }
-                    val smsPillColors = if (extendedColors.isDark) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = extendedColors.tealAccent,
-                            contentColor = Color.White
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colorScheme.surfaceVariant,
-                            contentColor = colorScheme.onSurface
-                        )
-                    }
-                    val logsPillColors = if (extendedColors.isDark) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = extendedColors.violetAccent,
-                            contentColor = Color.White
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colorScheme.surfaceVariant,
-                            contentColor = colorScheme.onSurface
-                        )
-                    }
+                    val savePillColors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colorScheme.primaryContainer,
+                        contentColor = colorScheme.onPrimaryContainer
+                    )
+                    val smsPillColors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = extendedColors.messageContainer,
+                        contentColor = extendedColors.messageIconBlue
+                    )
+                    val logsPillColors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = extendedColors.violetContainer,
+                        contentColor = extendedColors.violetAccent
+                    )
                     FilledTonalButton(
                         onClick = { onSaveNumberAsContact(dialInput) },
                         shape = RoundedCornerShape(20.dp),
                         colors = savePillColors,
+                        border = BorderStroke(0.9.dp, extendedColors.cardBorder),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("dialpad_save_contact_btn")
@@ -444,12 +426,12 @@ fun PremiumDialpadContent(
                         onClick = onMessageClick,
                         shape = RoundedCornerShape(20.dp),
                         colors = smsPillColors,
+                        border = BorderStroke(0.9.dp, extendedColors.cardBorder),
                         modifier = Modifier.testTag("dialpad_message_btn")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Chat,
                             contentDescription = stringResource(R.string.cd_message_contact),
-                            tint = if (extendedColors.isDark) extendedColors.messageIconBlue else extendedColors.messageIconBlue,
                             modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -463,6 +445,7 @@ fun PremiumDialpadContent(
                         onClick = { onOpenCallLogs(dialInput, dialInput) },
                         shape = RoundedCornerShape(20.dp),
                         colors = logsPillColors,
+                        border = BorderStroke(0.9.dp, extendedColors.cardBorder),
                         modifier = Modifier.testTag("dialpad_logs_btn")
                     ) {
                         Icon(
@@ -538,6 +521,7 @@ fun PremiumDialpadContent(
                                 .testTag("dial_key_${key.digit}"),
                             shape = RoundedCornerShape(29.dp),
                             color = keySurfaceColor,
+                            border = BorderStroke(0.9.dp, extendedColors.cardBorder),
                             tonalElevation = 0.dp,
                             shadowElevation = 0.dp
                         ) {
@@ -593,11 +577,12 @@ fun PremiumDialpadContent(
                             .size(52.dp)
                             .clip(CircleShape)
                             .background(extendedColors.incomingContainer)
+                            .border(0.9.dp, extendedColors.cardBorder, CircleShape)
                             .nextGenPressScale(pressedScale = 0.90f) { onCallWithSimSlot(0) }
                             .testTag("dialpad_call_line1_btn"),
                         contentAlignment = Alignment.Center
                     ) {
-                        val line1Tint = if (extendedColors.isDark) Color(0xFF66E09F) else extendedColors.incomingAccent
+                        val line1Tint = extendedColors.incomingAccent
                         SimCallIconWithBadge(
                             simNumber = 1,
                             iconTint = line1Tint,
@@ -617,7 +602,7 @@ fun PremiumDialpadContent(
                     .nextGenPressScale(pressedScale = 0.90f, onClick = onCallDefaultOrAsk)
                     .testTag("dialpad_call_primary_btn"),
                 shape = CircleShape,
-                color = extendedColors.incomingAccent,
+                color = extendedColors.solidIncomingBg,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
@@ -646,11 +631,12 @@ fun PremiumDialpadContent(
                             .size(52.dp)
                             .clip(CircleShape)
                             .background(colorScheme.surfaceVariant)
+                            .border(0.9.dp, extendedColors.cardBorder, CircleShape)
                             .nextGenPressScale(pressedScale = 0.90f) { onCallWithSimSlot(1) }
                             .testTag("dialpad_call_line2_btn"),
                         contentAlignment = Alignment.Center
                     ) {
-                        val line2Tint = if (extendedColors.isDark) Color(0xFFE4E6EB) else colorScheme.primary
+                        val line2Tint = colorScheme.primary
                         SimCallIconWithBadge(
                             simNumber = 2,
                             iconTint = line2Tint,
@@ -677,11 +663,27 @@ private fun DialpadCallHistoryMatchRow(
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
     val latest = group.latestCall
-    val (dirIcon, dirColor) = when (latest.direction) {
-        CallDirection.INCOMING -> Icons.AutoMirrored.Filled.CallReceived to extendedColors.incomingAccent
-        CallDirection.OUTGOING -> Icons.AutoMirrored.Filled.CallMade to colorScheme.primary
-        CallDirection.MISSED -> Icons.AutoMirrored.Filled.CallMissed to extendedColors.missedAccent
-        CallDirection.BLOCKED -> Icons.Filled.Shield to extendedColors.missedAccent
+    val (dirIcon, dirBgColor, dirIconTint) = when (latest.direction) {
+        CallDirection.INCOMING -> Triple(
+            Icons.AutoMirrored.Filled.CallReceived,
+            extendedColors.solidIncomingBg,
+            Color.White
+        )
+        CallDirection.OUTGOING -> Triple(
+            Icons.AutoMirrored.Filled.CallMade,
+            colorScheme.primaryContainer,
+            colorScheme.onPrimaryContainer
+        )
+        CallDirection.MISSED -> Triple(
+            Icons.AutoMirrored.Filled.CallMissed,
+            extendedColors.solidEmergencyBg,
+            Color.White
+        )
+        CallDirection.BLOCKED -> Triple(
+            Icons.Filled.Shield,
+            extendedColors.solidEmergencyBg,
+            Color.White
+        )
     }
 
     Surface(
@@ -692,6 +694,7 @@ private fun DialpadCallHistoryMatchRow(
             .testTag("dialpad_history_match_${group.normalizedPhone}"),
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surfaceVariant,
+        border = BorderStroke(0.9.dp, extendedColors.cardBorder),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -705,13 +708,13 @@ private fun DialpadCallHistoryMatchRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(dirColor),
+                    .background(dirBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = dirIcon,
                     contentDescription = latest.direction.name,
-                    tint = Color.White,
+                    tint = dirIconTint,
                     modifier = Modifier.size(17.dp)
                 )
             }
@@ -720,7 +723,7 @@ private fun DialpadCallHistoryMatchRow(
 
             val resolvedSimSlot = latest.simSlot ?: 0
             val simNum = if (resolvedSimSlot == 1) 2 else 1
-            val callBtnColor = if (resolvedSimSlot == 1) colorScheme.onSurface else extendedColors.incomingAccent
+            val callBtnColor = if (resolvedSimSlot == 1) colorScheme.primary else extendedColors.incomingAccent
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -773,6 +776,7 @@ private fun DialpadCallHistoryMatchRow(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(colorScheme.surface)
+                    .border(0.9.dp, extendedColors.cardBorder, CircleShape)
                     .clickable(onClick = onCall)
                     .testTag("dialpad_history_call_btn_${group.normalizedPhone}"),
                 contentAlignment = Alignment.Center

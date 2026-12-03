@@ -411,7 +411,7 @@ fun AppUpdateScreenContent(
                                 onClick = { onInstallReleaseNow(updateState.release) },
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = matteAccent,
+                                    containerColor = colorScheme.primary,
                                     contentColor = colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
@@ -444,7 +444,7 @@ fun AppUpdateScreenContent(
                                         onClick = { onInstallReleaseNow(updateState.release) },
                                         shape = RoundedCornerShape(18.dp),
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = matteAccent,
+                                            containerColor = colorScheme.primary,
                                             contentColor = colorScheme.onPrimary
                                         ),
                                         modifier = Modifier
@@ -493,7 +493,7 @@ fun AppUpdateScreenContent(
                                 enabled = !isBusy,
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = matteAccent,
+                                    containerColor = colorScheme.primary,
                                     contentColor = colorScheme.onPrimary,
                                     disabledContainerColor = colorScheme.surfaceVariant,
                                     disabledContentColor = colorScheme.onSurfaceVariant

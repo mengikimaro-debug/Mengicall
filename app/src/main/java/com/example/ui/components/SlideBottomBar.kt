@@ -94,7 +94,8 @@ fun MengiSlideBottomBar(
             shape = RoundedCornerShape(30.dp),
             color = extendedColors.dialDisplaySurface,
             tonalElevation = 0.dp,
-            shadowElevation = 0.dp
+            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
         ) {
             BoxWithConstraints(
                 modifier = Modifier

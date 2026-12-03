@@ -152,7 +152,11 @@ fun NextGenGlassCard(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val borderStroke = accentColor?.let { BorderStroke(width = 1.4.dp, color = it) }
+    val borderStroke = if (accentColor != null) {
+        BorderStroke(width = 1.35.dp, color = accentColor)
+    } else {
+        BorderStroke(width = 0.85.dp, color = extended.cardBorder)
+    }
 
     val cardModifier = if (onClick != null) {
         modifier
@@ -273,7 +277,7 @@ fun SimCallMiniBadgePill(
     val isLine2 = simSlot == 1
     val simNumber = if (isLine2) 2 else 1
     val fgColor = if (isLine2) {
-        if (extended.isDark) Color(0xFFE4E6EB) else MaterialTheme.colorScheme.primary
+        MaterialTheme.colorScheme.primary
     } else {
         extended.incomingAccent
     }
@@ -448,7 +452,7 @@ fun ContactMonogramAvatar(
         .ifBlank { "#" }
 
     val bgColor = if (isEmergency) {
-        LocalMengiColors.current.emergency
+        LocalMengiColors.current.solidEmergencyBg
     } else {
         OneUiAvatarColors[kotlin.math.abs(colorIndex) % OneUiAvatarColors.size]
     }

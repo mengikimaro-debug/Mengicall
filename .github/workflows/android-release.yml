@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 1.5.1)"
+        description: "Release version name (e.g. 1.6.0)"
         required: true
-        default: "1.5.1"
+        default: "1.6.0"
         type: string
       version_code:
         description: "Android versionCode (optional; defaults to MAJOR*10000 + MINOR*100 + PATCH)"
@@ -85,7 +85,7 @@ jobs:
           VERSION_NAME="${RAW_TAG#v}"
           VERSION_NAME="${VERSION_NAME#V}"
           if [ -z "$VERSION_NAME" ]; then
-            VERSION_NAME="1.5.1"
+            VERSION_NAME="1.6.0"
           fi
 
           if [ "${{ github.event_name }}" = "release" ] || [ "${{ github.event_name }}" = "push" ]; then
@@ -94,14 +94,14 @@ jobs:
             TAG_NAME="v${VERSION_NAME}"
           fi
 
-          # Deterministic semver versionCode (MAJOR*10000 + MINOR*100 + PATCH, e.g. 1.5.1 -> 10501)
+          # Deterministic semver versionCode (MAJOR*10000 + MINOR*100 + PATCH, e.g. 1.6.0 -> 10600)
           # Matches app/build.gradle.kts 1-to-1 so switching between AI Studio and GitHub APKs never downgrades.
           CLEAN_SEMVER="${VERSION_NAME%%-*}"
           CLEAN_SEMVER="${CLEAN_SEMVER%%+*}"
           IFS='.' read -r V_MAJ V_MIN V_PAT <<< "$CLEAN_SEMVER"
           V_MAJ="${V_MAJ//[^0-9]/}"; V_MAJ="${V_MAJ:-1}"
-          V_MIN="${V_MIN//[^0-9]/}"; V_MIN="${V_MIN:-5}"
-          V_PAT="${V_PAT//[^0-9]/}"; V_PAT="${V_PAT:-1}"
+          V_MIN="${V_MIN//[^0-9]/}"; V_MIN="${V_MIN:-6}"
+          V_PAT="${V_PAT//[^0-9]/}"; V_PAT="${V_PAT:-0}"
           SEMVER_VCODE=$(( 10#$V_MAJ * 10000 + 10#$V_MIN * 100 + 10#$V_PAT ))
 
           INPUT_CODE="${{ github.event.inputs.version_code }}"

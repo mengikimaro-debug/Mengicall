@@ -250,25 +250,44 @@ object GitHubAppUpdater {
         }
     }
 
-    suspend fun resumeInstallIfPermissionGranted(context: Context): Boolean {
-        val pending = _state.value as? AppUpdateState.PermissionRequired ?: return false
+    suspend fun resumeInstallIfPermissionGranted(
+        context: Context,
+        autoUpdateEnabled: Boolean = true
+    ): Boolean {
         if (!canRequestPackageInstalls(context)) return false
-        return runCatching {
-            val apkFile = File(pending.apkPath)
-            if (!apkFile.exists()) {
-                downloadVerifyAndInstall(context, pending.release)
-                true
-            } else {
-                installApkAutomatically(context, apkFile, pending.release)
+        return when (val current = _state.value) {
+            is AppUpdateState.PermissionRequired -> {
+                runCatching {
+                    val apkFile = File(current.apkPath)
+                    if (!apkFile.exists()) {
+                        downloadVerifyAndInstall(context, current.release)
+                    } else {
+                        _state.value = AppUpdateState.Verifying(current.release)
+                        verifySha256IfAvailable(apkFile, current.release)
+                        installApkAutomatically(context, apkFile, current.release)
+                    }
+                    true
+                }.getOrElse { err ->
+                    _state.value = AppUpdateState.Error(
+                        message = err.message ?: "Could not resume update install",
+                        release = current.release
+                    )
+                    false
+                }
+            }
+            is AppUpdateState.UpdateAvailable -> {
+                if (!autoUpdateEnabled) return false
+                downloadVerifyAndInstall(context, current.release)
                 true
             }
-        }.getOrElse { err ->
-            _state.value = AppUpdateState.Error(
-                message = err.message ?: "Could not resume update install",
-                release = pending.release
-            )
-            false
+            else -> false
         }
+    }
+
+    internal fun onConfirmUiDismissedIfStillInstalling() {
+        val current = _state.value as? AppUpdateState.Installing ?: return
+        if (_pendingConfirmIntent.value != null) return
+        _state.value = AppUpdateState.UpdateAvailable(current.release)
     }
 
     suspend fun fetchLatestRelease(normalizedRepo: String): Result<GitHubReleaseInfo> =
@@ -280,6 +299,9 @@ object GitHubAppUpdater {
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
                     instanceFollowRedirects = true
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("Pragma", "no-cache")
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                     setRequestProperty("User-Agent", "MengiCall-Android/${BuildConfig.VERSION_NAME}")
@@ -358,15 +380,29 @@ object GitHubAppUpdater {
     private suspend fun downloadApk(context: Context, release: GitHubReleaseInfo): File =
         withContext(Dispatchers.IO) {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            // Clean up any older cached APKs
-            updatesDir.listFiles()?.forEach { old ->
-                if (old.isFile && old.name.endsWith(".apk")) old.delete()
-            }
-
             val safeName = release.apkName.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .ifBlank { "mengicall-${release.versionName}.apk" }
             val tempFile = File(updatesDir, "$safeName.part")
             val targetFile = File(updatesDir, safeName)
+
+            // Clean up any stale/unrelated APKs or partial downloads
+            updatesDir.listFiles()?.forEach { old ->
+                if (old.isFile && (old.name.endsWith(".apk") || old.name.endsWith(".part")) && old.name != safeName) {
+                    old.delete()
+                }
+            }
+
+            // Reuse previously downloaded APK if its exact file size and package structure are valid
+            if (targetFile.exists() &&
+                targetFile.length() > 0L &&
+                release.apkSizeBytes > 0L &&
+                targetFile.length() == release.apkSizeBytes &&
+                getArchivePackageInfoWithSignatures(context, targetFile) != null
+            ) {
+                return@withContext targetFile
+            }
+            if (targetFile.exists()) targetFile.delete()
+            if (tempFile.exists()) tempFile.delete()
 
             val conn = openFollowingRedirects(release.apkDownloadUrl)
             try {
@@ -534,6 +570,13 @@ object GitHubAppUpdater {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    runCatching { setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE) }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    runCatching { setRequestUpdateOwnership(true) }
+                    runCatching { setDontKillApp(false) }
+                }
             }
 
             val sessionId = installer.createSession(params)
@@ -678,6 +721,8 @@ object GitHubAppUpdater {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "MengiCall-Android/${BuildConfig.VERSION_NAME}")
             }
             val code = conn.responseCode

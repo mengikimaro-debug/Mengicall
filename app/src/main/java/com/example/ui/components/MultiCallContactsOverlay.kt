@@ -61,13 +61,6 @@ import com.example.data.ContactItem
 import com.example.data.DeviceTelecomSync
 import com.example.telecom.CallParticipantItem
 import com.example.telecom.CallPhase
-import com.example.ui.theme.AmberLightAccent
-import com.example.ui.theme.CallGreenContainerDark
-import com.example.ui.theme.CallGreenContainerLight
-import com.example.ui.theme.CallGreenDark
-import com.example.ui.theme.CallGreenLight
-import com.example.ui.theme.CrimsonAlert
-import com.example.ui.theme.CrimsonLightError
 import com.example.ui.theme.LocalMengiColors
 
 private enum class InCallContactFilter {
@@ -95,9 +88,8 @@ fun MultiCallParticipantsPanel(
 ) {
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
-    val isDark = extendedColors.isDark
-    val accentGreen = if (isDark) CallGreenDark else CallGreenLight
-    val accentRed = if (isDark) CrimsonAlert else CrimsonLightError
+    val accentGreen = extendedColors.solidIncomingBg
+    val accentRed = extendedColors.solidEmergencyBg
     val accentAmber = extendedColors.favorite
 
     Surface(
@@ -125,7 +117,7 @@ fun MultiCallParticipantsPanel(
                     Icon(
                         imageVector = Icons.Filled.Groups,
                         contentDescription = null,
-                        tint = if (isConferenceActive) accentGreen else colorScheme.primary,
+                        tint = if (isConferenceActive) extendedColors.incomingAccent else colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -245,7 +237,7 @@ fun MultiCallParticipantsPanel(
                 val (badgeLabel, badgeBg, badgeText) = when {
                     leg.isInConference -> Triple("CONF", accentGreen, Color.White)
                     leg.phase == CallPhase.ACTIVE -> Triple("ACTIVE", accentGreen, Color.White)
-                    leg.phase == CallPhase.HOLDING -> Triple("HOLD", accentAmber, Color.White)
+                    leg.phase == CallPhase.HOLDING -> Triple("HOLD", accentAmber, colorScheme.onTertiary)
                     leg.phase == CallPhase.DIALING -> Triple("DIALING", colorScheme.primary, colorScheme.onPrimary)
                     else -> Triple("RINGING", colorScheme.primary, colorScheme.onPrimary)
                 }
@@ -334,9 +326,8 @@ fun InCallMultiCallContactsOverlay(
     val context = LocalContext.current
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
-    val isDark = extendedColors.isDark
-    val accentGreen = if (isDark) CallGreenDark else CallGreenLight
-    val accentGreenContainer = if (isDark) CallGreenContainerDark else CallGreenContainerLight
+    val accentGreen = extendedColors.solidIncomingBg
+    val accentGreenContainer = extendedColors.incomingContainer
 
     var query by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(InCallContactFilter.ALL) }
@@ -796,7 +787,7 @@ fun InCallMultiCallContactsOverlay(
                                                         Icon(
                                                             imageVector = Icons.Filled.Call,
                                                             contentDescription = null,
-                                                            tint = if (extraInCall) Color.White else accentGreen,
+                                                            tint = if (extraInCall) Color.White else extendedColors.incomingAccent,
                                                             modifier = Modifier.size(13.dp)
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))

@@ -167,9 +167,10 @@ fun ContactsScreen(
                         onClick = onSyncDeviceContacts,
                         shape = RoundedCornerShape(26.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = if (extendedColors.isDark) extendedColors.tealAccent else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (extendedColors.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         ),
+                        border = BorderStroke(0.9.dp, extendedColors.cardBorder),
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
@@ -283,7 +284,7 @@ private fun EmergencyQuickChip(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(extendedColors.emergency),
+                    .background(extendedColors.solidEmergencyBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -460,7 +461,7 @@ private fun ContactRowCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(extendedColors.incomingAccent)
+                    .background(extendedColors.solidIncomingBg)
                     .nextGenPressScale(pressedScale = 0.85f, onClick = onCall)
                     .testTag("contact_call_btn_${contact.id}"),
                 contentAlignment = Alignment.Center

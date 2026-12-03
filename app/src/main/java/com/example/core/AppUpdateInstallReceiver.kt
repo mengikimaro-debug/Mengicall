@@ -75,6 +75,14 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                 GitHubAppUpdater.onInstallFailed("Hakuna nafasi ya kutosha kwenye simu (Not enough storage space).")
             }
 
+            PackageInstaller.STATUS_FAILURE_INVALID -> {
+                GitHubAppUpdater.onInstallFailed("Faili ya APK ya toleo jipya haikukamilika au imeharibika. Tafadhali jaribu kupakua tena.")
+            }
+
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
+                GitHubAppUpdater.onInstallFailed("Toleo hili la APK haliendani na mfumo wa simu hii.")
+            }
+
             else -> {
                 val fallbackLaunched = if (!apkPath.isNullOrBlank()) {
                     GitHubAppUpdater.launchSystemPackageInstaller(context, java.io.File(apkPath))

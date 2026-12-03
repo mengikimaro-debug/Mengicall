@@ -43,6 +43,10 @@ data class MengiExtendedColors(
     val violetContainer: Color,
     val indigoAccent: Color,
     val tealAccent: Color,
+    val solidIncomingBg: Color,
+    val solidEmergencyBg: Color,
+    val solidVioletBg: Color,
+    val solidNeutralAccentBg: Color,
     val modalScrim: Color,
     val isDark: Boolean
 )
@@ -78,6 +82,10 @@ val LocalMengiColors = staticCompositionLocalOf {
         violetContainer = MatteVioletContainerDark,
         indigoAccent = ElectricIndigo,
         tealAccent = MatteTealAccentDark,
+        solidIncomingBg = CallStudioAnswerEmerald,
+        solidEmergencyBg = CallStudioDeclineRuby,
+        solidVioletBg = MatteSolidVioletBgDark,
+        solidNeutralAccentBg = ElectricIndigo,
         modalScrim = ObsidianSolidScrim,
         isDark = true
     )
@@ -85,29 +93,29 @@ val LocalMengiColors = staticCompositionLocalOf {
 
 private val MengiDarkColorScheme = darkColorScheme(
     primary = PhoneBlueDark,
-    onPrimary = Color(0xFFFFFFFF),
+    onPrimary = PhoneOnPrimaryDark,
     primaryContainer = PhoneBlueContainerDark,
     onPrimaryContainer = Color(0xFFFFFFFF),
     secondary = CyanPulse,
-    onSecondary = Color(0xFFFFFFFF),
+    onSecondary = CyanOnSecondaryDark,
     secondaryContainer = CyanDeep,
     onSecondaryContainer = Color(0xFFFFFFFF),
     tertiary = AmberGold,
-    onTertiary = Color(0xFFFFFFFF),
+    onTertiary = AmberOnTertiaryDark,
     tertiaryContainer = AmberDeep,
-    onTertiaryContainer = Color(0xFFFFFFFF),
+    onTertiaryContainer = Color(0xFFFFF3D6),
     error = CrimsonAlert,
-    onError = Color(0xFFFFFFFF),
+    onError = CrimsonOnErrorDark,
     errorContainer = CrimsonDeep,
-    onErrorContainer = Color(0xFFFFFFFF),
+    onErrorContainer = Color(0xFFFFDFDF),
     background = ObsidianVoid,
     onBackground = FrostText,
     surface = ObsidianSurface,
-    onSurface = FrostText,
+    onSurface = Color(0xFFF5F6F8),
     surfaceVariant = ObsidianCard,
     onSurfaceVariant = SlateSecondary,
     outline = ObsidianBorder,
-    outlineVariant = Color(0xFF3E4148)
+    outlineVariant = Color(0xFF3A3D46)
 )
 
 private val MengiLightColorScheme = lightColorScheme(
@@ -183,6 +191,10 @@ fun MengiCallTheme(
             violetContainer = MatteVioletContainerDark,
             indigoAccent = ElectricIndigo,
             tealAccent = MatteTealAccentDark,
+            solidIncomingBg = CallStudioAnswerEmerald,
+            solidEmergencyBg = CallStudioDeclineRuby,
+            solidVioletBg = MatteSolidVioletBgDark,
+            solidNeutralAccentBg = ElectricIndigo,
             modalScrim = ObsidianSolidScrim,
             isDark = true
         )
@@ -211,12 +223,16 @@ fun MengiCallTheme(
             dialDisplaySurface = AlabasterSurface,
             dialKeySurface = AlabasterSurface,
             dialKeyPressedSurface = PhoneBlueContainerLight,
-            dialSymbolKeySurface = AlabasterSurface,
+            dialSymbolKeySurface = Color(0xFFEDF2F7),
             dialSymbolPressedSurface = PhoneBlueContainerLight,
-            violetAccent = IndigoLightAccent,
-            violetContainer = AlabasterCard,
+            violetAccent = MatteVioletLight,
+            violetContainer = MatteVioletContainerLight,
             indigoAccent = IndigoLightAccent,
             tealAccent = CyanLightSecondary,
+            solidIncomingBg = CallStudioAnswerEmerald,
+            solidEmergencyBg = CrimsonLightError,
+            solidVioletBg = MatteVioletLight,
+            solidNeutralAccentBg = IndigoLightAccent,
             modalScrim = AlabasterSolidScrim,
             isDark = false
         )

@@ -355,7 +355,7 @@ fun CallerProfilePopupDialog(
                                     if (blockedEntry != null) {
                                         ProfileBadgePill(
                                             text = "Blocked",
-                                            bgColor = extendedColors.emergency,
+                                            bgColor = extendedColors.solidEmergencyBg,
                                             fgColor = Color.White
                                         )
                                     }
@@ -438,7 +438,7 @@ fun CallerProfilePopupDialog(
                             icon = if (matchedContact != null) Icons.Filled.Edit else Icons.Filled.PersonAdd,
                             label = if (matchedContact != null) "Edit" else "Save",
                             containerColor = if (extendedColors.isDark) colorScheme.primaryContainer else colorScheme.surfaceVariant,
-                            contentColor = if (extendedColors.isDark) Color.White else colorScheme.onSurface,
+                            contentColor = if (extendedColors.isDark) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("profile_popup_edit_save_btn"),
@@ -448,7 +448,7 @@ fun CallerProfilePopupDialog(
                             icon = Icons.Filled.Share,
                             label = "Share",
                             containerColor = if (extendedColors.isDark) extendedColors.violetContainer else colorScheme.surfaceVariant,
-                            contentColor = if (extendedColors.isDark) Color(0xFFD5C7FF) else colorScheme.onSurface,
+                            contentColor = if (extendedColors.isDark) extendedColors.violetAccent else colorScheme.onSurface,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("profile_popup_share_btn"),
@@ -457,7 +457,7 @@ fun CallerProfilePopupDialog(
                         ProfileActionChip(
                             icon = if (blockedEntry != null) Icons.Filled.CheckCircle else Icons.Filled.Block,
                             label = if (blockedEntry != null) "Unblock" else "Block",
-                            containerColor = if (blockedEntry != null) extendedColors.emergency else extendedColors.emergencyContainer,
+                            containerColor = if (blockedEntry != null) extendedColors.solidEmergencyBg else extendedColors.emergencyContainer,
                             contentColor = if (blockedEntry != null) Color.White else extendedColors.emergency,
                             modifier = Modifier
                                 .weight(1f)
@@ -704,7 +704,7 @@ fun CallerProfilePopupDialog(
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = extendedColors.emergency,
+                        containerColor = extendedColors.solidEmergencyBg,
                         contentColor = Color.White
                     )
                 ) {
@@ -777,7 +777,7 @@ private fun ProfilePhoneRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(extendedColors.incomingAccent)
+                .background(extendedColors.solidIncomingBg)
                 .clickable(onClick = onCall),
             contentAlignment = Alignment.Center
         ) {
