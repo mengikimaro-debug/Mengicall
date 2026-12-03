@@ -90,10 +90,7 @@ fun Modifier.nextGenPressScale(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.58f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = MengiMotion.snappySpring(),
         label = "mengi_press_scale"
     )
     this
@@ -477,6 +474,7 @@ fun MengiEmptyState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val floatY = rememberMengiFloatOffset(amplitudeDp = 4.5f, durationMillis = 2400)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -486,6 +484,7 @@ fun MengiEmptyState(
         Box(
             modifier = Modifier
                 .size(72.dp)
+                .graphicsLayer { translationY = floatY }
                 .clip(OneUiSquircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center

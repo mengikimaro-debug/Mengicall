@@ -924,6 +924,16 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { prefsRepo.setDarkMode(enabled) }
     }
 
+    fun setThemeMode(mode: com.example.data.AppThemeMode) {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch { prefsRepo.setThemeMode(mode) }
+    }
+
+    fun setUseDynamicSystemColors(enabled: Boolean) {
+        HapticVibrationManager.vibrateTabSlide(appContext)
+        viewModelScope.launch { prefsRepo.setUseDynamicSystemColors(enabled) }
+    }
+
     fun setAutoBlockUnknown(enabled: Boolean) {
         HapticVibrationManager.vibrateTabSlide(appContext)
         viewModelScope.launch { prefsRepo.setAutoBlockUnknown(enabled) }

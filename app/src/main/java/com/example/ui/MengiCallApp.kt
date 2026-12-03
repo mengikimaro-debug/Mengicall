@@ -7,14 +7,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -95,14 +98,16 @@ import com.example.telecom.CallPhase
 import com.example.telecom.CallSessionController
 import com.example.ui.components.CallConversationPopupDialog
 import com.example.ui.components.FullScreenCallOverlay
-import com.example.ui.components.MengiLaunchSplashOverlay
+import com.example.ui.components.MengiMotion
 import com.example.ui.components.MengiRightOptionsPopup
 import com.example.ui.components.MengiSlideBottomBar
 import com.example.ui.components.NextGenSheetDragHandle
 import com.example.ui.components.OneUiSquircleShape
 import com.example.ui.components.OneUiSubScreenScaffold
 import com.example.ui.components.SimPickerDialog
+import com.example.ui.components.mengiPagerDepthTransition
 import com.example.ui.components.nextGenAuroraBackdrop
+import com.example.ui.components.nextGenPressScale
 import com.example.ui.screens.AppUpdateScreenContent
 import com.example.ui.screens.BackupRestoreSheetContent
 import com.example.ui.screens.CallAnalyticsDashboardScreen
@@ -116,6 +121,7 @@ import com.example.ui.screens.RecentScreen
 import com.example.ui.screens.SettingsAndVaultSheetContent
 import com.example.ui.theme.LocalMengiColors
 import com.example.ui.theme.MengiCallTheme
+import com.example.ui.theme.resolveEffectiveDarkTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -131,7 +137,6 @@ fun MengiCallApp(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val allContacts by viewModel.allContacts.collectAsStateWithLifecycle()
     val contacts by viewModel.filteredContacts.collectAsStateWithLifecycle()
-    val savedNormalizedPhones by viewModel.savedNormalizedPhones.collectAsStateWithLifecycle()
     val emergencyContacts by viewModel.emergencyContacts.collectAsStateWithLifecycle()
     val favorites by viewModel.favoriteContacts.collectAsStateWithLifecycle()
     val recentConversations by viewModel.groupedRecentConversations.collectAsStateWithLifecycle()
@@ -180,7 +185,6 @@ fun MengiCallApp(
     var editorPrefilledPhone by remember { mutableStateOf("") }
     var editorDefaultEmergency by remember { mutableStateOf(false) }
     var editorDefaultFavorite by remember { mutableStateOf(false) }
-    var showLaunchSplash by rememberSaveable { mutableStateOf(activeCall == null) }
     var hasRequestedSystemPermissions by rememberSaveable { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -266,9 +270,9 @@ fun MengiCallApp(
     }
 
     // Request Android OS system default dialer & runtime permissions (including notifications)
-    // automatically via native Android system dialogs once launch splash finishes.
-    LaunchedEffect(showLaunchSplash, activeCall) {
-        if (!showLaunchSplash && activeCall == null && !hasRequestedSystemPermissions) {
+    // immediately via native Android system dialogs with zero opening splash delay.
+    LaunchedEffect(activeCall) {
+        if (activeCall == null && !hasRequestedSystemPermissions) {
             hasRequestedSystemPermissions = true
             val dialerIntent = if (!CallSessionController.isDefaultDialer(context)) {
                 CallSessionController.createDefaultDialerRequestIntent(context)
@@ -301,16 +305,9 @@ fun MengiCallApp(
     // 3-Tab Samsung One UI 8.5 Pager: 0 = Keypad, 1 = Recents, 2 = Contacts
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
 
-    LaunchedEffect(activeCall) {
-        if (activeCall != null && showLaunchSplash) {
-            showLaunchSplash = false
-        }
-    }
-
     // Clear competing overlays immediately on incoming call
     LaunchedEffect(activeCall?.phase) {
         if (activeCall?.phase == CallPhase.INCOMING) {
-            showLaunchSplash = false
             showOptionsPopup = false
             viewModel.navigateBackToMain()
             showContactEditor = false
@@ -343,16 +340,44 @@ fun MengiCallApp(
         HapticVibrationManager.vibrateTabSlide(context)
     }
 
-    MengiCallTheme(darkTheme = prefs.isDarkMode) {
-        val solidModalScrim = if (prefs.isDarkMode) Color(0xFF07080B) else Color(0xFFE3E5EB)
+    val effectiveDarkTheme = resolveEffectiveDarkTheme(prefs.themeMode)
+
+    MengiCallTheme(
+        darkTheme = effectiveDarkTheme,
+        dynamicSystemColors = prefs.useDynamicSystemColors
+    ) {
+        val solidModalScrim = if (effectiveDarkTheme) Color(0xFF07080B) else Color(0xFFE3E5EB)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
+            val isSubScreenOpen = activeDestination != AppDestination.MAIN
+            val mainDepthScale by animateFloatAsState(
+                targetValue = if (isSubScreenOpen) 0.935f else 1f,
+                animationSpec = MengiMotion.heroSpring(),
+                label = "main_spatial_depth_scale"
+            )
+            val mainDepthShiftX by animateFloatAsState(
+                targetValue = if (isSubScreenOpen) -44f else 0f,
+                animationSpec = MengiMotion.heroSpring(),
+                label = "main_spatial_depth_shift"
+            )
+            val mainDepthAlpha by animateFloatAsState(
+                targetValue = if (isSubScreenOpen) 0.62f else 1f,
+                animationSpec = tween(220),
+                label = "main_spatial_depth_alpha"
+            )
+
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = mainDepthScale
+                        scaleY = mainDepthScale
+                        translationX = mainDepthShiftX
+                        alpha = mainDepthAlpha
+                    }
                     .nextGenAuroraBackdrop(intensity = 1f),
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -405,16 +430,10 @@ fun MengiCallApp(
                             .padding(innerPadding)
                     ) { page ->
                         val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                        val clampedAbsOffset = abs(pageOffset).coerceIn(0f, 1f)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer {
-                                    val depthScale = 1f - (clampedAbsOffset * 0.045f)
-                                    scaleX = depthScale
-                                    scaleY = depthScale
-                                    alpha = 1f - (clampedAbsOffset * 0.24f)
-                                }
+                                .mengiPagerDepthTransition(pageOffset)
                         ) {
                         when (page) {
                             0 -> PremiumDialpadContent(
@@ -470,7 +489,6 @@ fun MengiCallApp(
 
                             1 -> RecentScreen(
                                 conversations = recentConversations,
-                                savedNormalizedPhones = savedNormalizedPhones,
                                 whatsAppPresenceMap = whatsAppPresenceMap,
                                 selectedFilter = recentFilter,
                                 hasCallLogPermission = DeviceTelecomSync.hasReadCallLogPermission(context),
@@ -487,19 +505,6 @@ fun MengiCallApp(
                                     viewModel.openSystemSmsDirectly(
                                         phoneNumber = phone,
                                         launchContext = context
-                                    )
-                                },
-                                onSaveNumber = { phone ->
-                                    editingContact = null
-                                    editorPrefilledPhone = phone
-                                    editorDefaultEmergency = false
-                                    editorDefaultFavorite = false
-                                    showContactEditor = true
-                                },
-                                onDeleteConversation = { group ->
-                                    viewModel.deleteAllCallLogsForNumbers(
-                                        phoneNumbers = listOf(group.phoneNumber),
-                                        displayName = group.displayName
                                     )
                                 },
                                 onRequestPermissions = { requestCoreTelecomPermissions() },
@@ -554,23 +559,23 @@ fun MengiCallApp(
                 onOpenUpdates = { viewModel.navigateTo(AppDestination.UPDATES) },
                 onOpenSettings = { viewModel.navigateTo(AppDestination.SETTINGS) },
                 onSelectSimMode = viewModel::setSimSelectionMode,
-                onToggleVibration = viewModel::setVibrationEnabled,
-                onToggleDarkMode = viewModel::setDarkMode
+                onSelectThemeMode = viewModel::setThemeMode,
+                onToggleVibration = viewModel::setVibrationEnabled
             )
 
-            // Unified Expressive Spring Full-Screen Sub-Pages
+            // Unified Expressive Spatial-Depth Spring Full-Screen Sub-Pages
             val subScreenEnter = slideInHorizontally(
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-            ) { it / 4 } + scaleIn(
-                initialScale = 0.96f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-            ) + fadeIn(animationSpec = tween(200))
+                animationSpec = MengiMotion.heroSpring()
+            ) { (it * 0.34f).toInt() } + scaleIn(
+                initialScale = 0.93f,
+                animationSpec = MengiMotion.heroSpring()
+            ) + fadeIn(animationSpec = tween(220))
             val subScreenExit = slideOutHorizontally(
-                animationSpec = tween(190)
-            ) { it / 5 } + scaleOut(
-                targetScale = 0.97f,
-                animationSpec = tween(190)
-            ) + fadeOut(animationSpec = tween(160))
+                animationSpec = tween(210)
+            ) { (it * 0.28f).toInt() } + scaleOut(
+                targetScale = 0.95f,
+                animationSpec = tween(210)
+            ) + fadeOut(animationSpec = tween(170))
 
             AnimatedVisibility(
                 visible = activeDestination == AppDestination.SETTINGS,
@@ -585,6 +590,8 @@ fun MengiCallApp(
                         preferences = prefs,
                         blockedNumbers = blockedNumbers,
                         nowMillis = nowMillis,
+                        onSelectThemeMode = viewModel::setThemeMode,
+                        onToggleDynamicSystemColors = viewModel::setUseDynamicSystemColors,
                         onToggleAutoBlockUnknown = viewModel::setAutoBlockUnknown,
                         onToggleAutoBlockFiveCalls = viewModel::setAutoBlockFiveCallsEnabled,
                         onToggleScreenShield = viewModel::setScreenShieldEnabled,
@@ -718,20 +725,7 @@ fun MengiCallApp(
                 )
             }
 
-            // 2-Second App Opening Animation Overlay with smooth cinematic zoom-fade exit
-            AnimatedVisibility(
-                visible = showLaunchSplash && activeCall == null,
-                enter = fadeIn(animationSpec = tween(durationMillis = 80)),
-                exit = scaleOut(
-                    targetScale = 1.07f,
-                    animationSpec = tween(durationMillis = 300)
-                ) + fadeOut(animationSpec = tween(durationMillis = 280)),
-                modifier = Modifier.zIndex(45f)
-            ) {
-                MengiLaunchSplashOverlay(
-                    onAnimationFinished = { showLaunchSplash = false }
-                )
-            }
+            // Zero opening splash animation — MengiCall opens directly into the Phone workspace.
 
             // Enrich activeCall with live matched contact names from allContacts (Vault + Device Phonebook)
             val resolvedActiveCall = remember(activeCall, allContacts) {
@@ -1049,11 +1043,18 @@ private fun MengiPremiumTopHeader(
     }
     val optionsIconRotation by animateFloatAsState(
         targetValue = if (isOptionsOpen) 90f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = MengiMotion.elasticSpring(),
         label = "options_btn_rotation"
+    )
+    val optionsBgColor by animateColorAsState(
+        targetValue = if (isOptionsOpen) colorScheme.primaryContainer else colorScheme.surface,
+        animationSpec = tween(200),
+        label = "options_btn_bg"
+    )
+    val optionsIconTint by animateColorAsState(
+        targetValue = if (isOptionsOpen) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+        animationSpec = tween(200),
+        label = "options_btn_tint"
     )
 
     Column(
@@ -1072,9 +1073,15 @@ private fun MengiPremiumTopHeader(
                 targetState = pageTitle,
                 transitionSpec = {
                     (slideInVertically(
-                        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
-                    ) { it / 3 } + fadeIn(tween(180))) togetherWith
-                        (slideOutVertically(tween(140)) { -it / 3 } + fadeOut(tween(120)))
+                        animationSpec = MengiMotion.spatialSpring()
+                    ) { it / 2 } + scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = MengiMotion.spatialSpring()
+                    ) + fadeIn(tween(210))) togetherWith
+                        (slideOutVertically(tween(150)) { -it / 2 } + scaleOut(
+                            targetScale = 0.94f,
+                            animationSpec = tween(150)
+                        ) + fadeOut(tween(130)))
                 },
                 label = "header_page_title"
             ) { animatedTitle ->
@@ -1091,21 +1098,26 @@ private fun MengiPremiumTopHeader(
             }
 
             Surface(
+                modifier = Modifier
+                    .clip(OneUiSquircleShape)
+                    .nextGenPressScale(pressedScale = 0.88f, onClick = onOpenOptions)
+                    .testTag("header_right_options_btn"),
                 shape = OneUiSquircleShape,
-                color = colorScheme.surface,
+                color = optionsBgColor,
                 shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, extendedColors.cardBorder)
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isOptionsOpen) colorScheme.primary else extendedColors.cardBorder
+                )
             ) {
-                IconButton(
-                    onClick = onOpenOptions,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("header_right_options_btn")
+                Box(
+                    modifier = Modifier.size(48.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
                         contentDescription = stringResource(R.string.cd_open_options),
-                        tint = colorScheme.onSurface,
+                        tint = optionsIconTint,
                         modifier = Modifier
                             .size(23.dp)
                             .graphicsLayer { rotationZ = optionsIconRotation }
@@ -1114,8 +1126,22 @@ private fun MengiPremiumTopHeader(
             }
         }
 
-        // Samsung One UI 8.5 Floating Pill Search Bar (Recents & Contacts)
-        AnimatedVisibility(visible = currentPage != 0) {
+        // Kinetic Floating Pill Search Bar (Recents & Contacts)
+        AnimatedVisibility(
+            visible = currentPage != 0,
+            enter = expandVertically(
+                animationSpec = MengiMotion.spatialSpring()
+            ) + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = MengiMotion.spatialSpring()
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(
+                animationSpec = tween(170)
+            ) + scaleOut(
+                targetScale = 0.96f,
+                animationSpec = tween(150)
+            ) + fadeOut(tween(140))
+        ) {
             Column {
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -35,7 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -74,11 +76,13 @@ import com.example.core.CryptoManager
 import com.example.data.CallDirection
 import com.example.data.ContactItem
 import com.example.ui.CallConversationGroup
+import com.example.ui.components.MengiMotion
 import com.example.ui.components.NextGenGlassCard
 import com.example.ui.components.SimCallIconWithBadge
 import com.example.ui.components.SimCallMiniBadgePill
 import com.example.ui.components.formatCallDuration
 import com.example.ui.components.formatRelativeTimestamp
+import com.example.ui.components.mengiKineticCascade
 import com.example.ui.components.nextGenPressScale
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMengiColors
@@ -187,23 +191,47 @@ fun PremiumDialpadContent(
                             contentPadding = PaddingValues(bottom = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(
+                            itemsIndexed(
                                 items = callLogMatches.distinctBy { it.normalizedPhone },
-                                key = { "dial_hist_${it.normalizedPhone}" }
-                            ) { group ->
+                                key = { _, it -> "dial_hist_${it.normalizedPhone}" }
+                            ) { index, group ->
                                 DialpadCallHistoryMatchRow(
                                     group = group,
                                     onOpenLogs = { onOpenCallLogs(group.phoneNumber, group.displayName) },
-                                    onCall = { onCallMatchedHistory(group.phoneNumber, group.displayName) }
+                                    onCall = { onCallMatchedHistory(group.phoneNumber, group.displayName) },
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = tween(180),
+                                            placementSpec = MengiMotion.itemPlacementSpring,
+                                            fadeOutSpec = tween(150)
+                                        )
+                                        .mengiKineticCascade(
+                                            index = index,
+                                            triggerKey = group.normalizedPhone,
+                                            staggerStepMs = 24L,
+                                            slideDistancePx = 22f
+                                        )
                                 )
                             }
 
-                            items(
+                            itemsIndexed(
                                 items = extraContactMatches.distinctBy { "${it.id}_${it.phoneNumber}" }.take(4),
-                                key = { "dial_contact_${it.id}_${it.phoneNumber}" }
-                            ) { match ->
+                                key = { _, it -> "dial_contact_${it.id}_${it.phoneNumber}" }
+                            ) { index, match ->
                                 NextGenGlassCard(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = tween(180),
+                                            placementSpec = MengiMotion.itemPlacementSpring,
+                                            fadeOutSpec = tween(150)
+                                        )
+                                        .mengiKineticCascade(
+                                            index = index,
+                                            triggerKey = "${match.id}_${match.phoneNumber}",
+                                            staggerStepMs = 24L,
+                                            slideDistancePx = 22f
+                                        ),
                                     cornerRadius = 14.dp,
                                     onClick = { onSelectMatch(match) }
                                 ) {
@@ -272,7 +300,15 @@ fun PremiumDialpadContent(
             }
         }
 
-        // Standard Clean Phone Number Display
+        // Kinetic Phone Number Display with micro-spring pulse on each typed digit
+        val numberPulse = remember { Animatable(1f) }
+        LaunchedEffect(dialInput) {
+            if (dialInput.isNotEmpty()) {
+                numberPulse.snapTo(1.045f)
+                numberPulse.animateTo(1f, animationSpec = MengiMotion.snappySpring())
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -295,6 +331,10 @@ fun PremiumDialpadContent(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
+                    .graphicsLayer {
+                        scaleX = numberPulse.value
+                        scaleY = numberPulse.value
+                    }
                     .testTag("dialpad_display_text")
             )
 
@@ -407,17 +447,24 @@ fun PremiumDialpadContent(
                         val keyInteraction = remember { MutableInteractionSource() }
                         val isKeyPressed by keyInteraction.collectIsPressedAsState()
                         val keyScale by animateFloatAsState(
-                            targetValue = if (isKeyPressed) 0.91f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = 0.52f,
-                                stiffness = Spring.StiffnessMedium
-                            ),
+                            targetValue = if (isKeyPressed) 0.89f else 1f,
+                            animationSpec = MengiMotion.snappySpring(),
                             label = "dial_key_scale_${key.digit}"
+                        )
+                        val keyTiltX by animateFloatAsState(
+                            targetValue = if (isKeyPressed) 10f else 0f,
+                            animationSpec = MengiMotion.snappySpring(),
+                            label = "dial_key_tilt_${key.digit}"
                         )
                         val keySurfaceColor by animateColorAsState(
                             targetValue = if (isKeyPressed) colorScheme.primaryContainer else colorScheme.surface,
-                            animationSpec = tween(durationMillis = 110),
+                            animationSpec = tween(durationMillis = 120),
                             label = "dial_key_color_${key.digit}"
+                        )
+                        val keyBorderColor by animateColorAsState(
+                            targetValue = if (isKeyPressed) colorScheme.primary else extendedColors.cardBorder,
+                            animationSpec = tween(durationMillis = 120),
+                            label = "dial_key_border_${key.digit}"
                         )
 
                         Surface(
@@ -427,6 +474,8 @@ fun PremiumDialpadContent(
                                 .graphicsLayer {
                                     scaleX = keyScale
                                     scaleY = keyScale
+                                    rotationX = keyTiltX
+                                    cameraDistance = 12f * density
                                 }
                                 .clip(RoundedCornerShape(29.dp))
                                 .combinedClickable(
@@ -441,7 +490,7 @@ fun PremiumDialpadContent(
                                 .testTag("dial_key_${key.digit}"),
                             shape = RoundedCornerShape(29.dp),
                             color = keySurfaceColor,
-                            border = BorderStroke(0.9.dp, extendedColors.cardBorder)
+                            border = BorderStroke(if (isKeyPressed) 1.3.dp else 0.9.dp, keyBorderColor)
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -568,7 +617,8 @@ fun PremiumDialpadContent(
 private fun DialpadCallHistoryMatchRow(
     group: CallConversationGroup,
     onOpenLogs: () -> Unit,
-    onCall: () -> Unit
+    onCall: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
@@ -581,10 +631,10 @@ private fun DialpadCallHistoryMatchRow(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onOpenLogs)
+            .nextGenPressScale(pressedScale = 0.965f, onClick = onOpenLogs)
             .testTag("dialpad_history_match_${group.normalizedPhone}"),
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surface,

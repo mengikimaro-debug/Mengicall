@@ -3,6 +3,9 @@ package com.example.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -172,6 +177,7 @@ fun CallConversationPopupDialog(
                 .widthIn(max = 520.dp)
                 .fillMaxHeight(0.84f)
                 .padding(horizontal = 14.dp, vertical = 18.dp)
+                .mengiPopupHeroReveal()
                 .testTag("call_conversation_popup_dialog"),
             shape = RoundedCornerShape(28.dp),
             color = colorScheme.surface,
@@ -301,7 +307,7 @@ fun CallConversationPopupDialog(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .clickable {
+                            .nextGenPressScale(pressedScale = 0.85f) {
                                 onDismiss()
                                 onCallNumber(primaryPhone, displayName, 0)
                             }
@@ -321,7 +327,7 @@ fun CallConversationPopupDialog(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .clickable {
+                            .nextGenPressScale(pressedScale = 0.85f) {
                                 onDismiss()
                                 onCallNumber(primaryPhone, displayName, 1)
                             }
@@ -342,7 +348,7 @@ fun CallConversationPopupDialog(
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(colorScheme.surfaceVariant)
-                            .clickable {
+                            .nextGenPressScale(pressedScale = 0.86f) {
                                 onDismiss()
                                 onOpenMessage(primaryPhone, displayName)
                             }
@@ -366,7 +372,7 @@ fun CallConversationPopupDialog(
                                     if (whatsAppPresence.hasWhatsApp) Color(0xFF357350)
                                     else Color(0xFF3B6D78)
                                 )
-                                .clickable {
+                                .nextGenPressScale(pressedScale = 0.86f) {
                                     when {
                                         whatsAppPresence.hasWhatsApp && whatsAppPresence.hasWhatsAppBusiness -> {
                                             showWhatsAppChooser = true
@@ -397,8 +403,11 @@ fun CallConversationPopupDialog(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(colorScheme.surfaceVariant)
-                            .clickable {
+                            .background(
+                                if (matchedContact == null) colorScheme.primaryContainer
+                                else colorScheme.surfaceVariant
+                            )
+                            .nextGenPressScale(pressedScale = 0.86f) {
                                 onEditOrSaveContact(matchedContact, primaryPhone)
                             }
                             .testTag("conversation_popup_save_edit_btn"),
@@ -406,8 +415,8 @@ fun CallConversationPopupDialog(
                     ) {
                         Icon(
                             imageVector = if (matchedContact != null) Icons.Filled.Edit else Icons.Filled.PersonAdd,
-                            contentDescription = if (matchedContact != null) "Edit Contact" else "Save Contact",
-                            tint = colorScheme.onSurface,
+                            contentDescription = if (matchedContact != null) "Edit Contact" else "Add Contact",
+                            tint = if (matchedContact == null) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -420,7 +429,7 @@ fun CallConversationPopupDialog(
                                 if (blockedEntry != null) extendedColors.emergency
                                 else extendedColors.emergencyContainer
                             )
-                            .clickable {
+                            .nextGenPressScale(pressedScale = 0.86f) {
                                 if (blockedEntry != null) {
                                     onUnblockNumber(blockedEntry.phoneHash)
                                 } else {
@@ -565,24 +574,39 @@ fun CallConversationPopupDialog(
                             )
                         }
                     } else {
+                        val popupLogsListState = rememberLazyListState()
                         LazyColumn(
+                            state = popupLogsListState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("conversation_popup_logs_list"),
                             contentPadding = PaddingValues(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(
+                            itemsIndexed(
                                 items = visibleLogs,
-                                key = { "pop_log_${it.id}_${it.timestamp}_${it.direction}" }
-                            ) { log ->
+                                key = { _, it -> "pop_log_${it.id}_${it.timestamp}_${it.direction}" }
+                            ) { index, log ->
+                                val itemKey = "pop_log_${log.id}_${log.timestamp}_${log.direction}"
                                 ConversationSingleCallLogCard(
                                     log = log,
                                     onCallBack = {
                                         onDismiss()
                                         onCallNumber(log.phoneNumber, displayName, null)
                                     },
-                                    onDelete = { onDeleteSingleCall(log) }
+                                    onDelete = { onDeleteSingleCall(log) },
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = tween(200),
+                                            placementSpec = MengiMotion.itemPlacementSpring,
+                                            fadeOutSpec = tween(170)
+                                        )
+                                        .mengiRecentCallLogMotion(
+                                            listState = popupLogsListState,
+                                            itemKey = itemKey,
+                                            index = index,
+                                            waveKey = selectedFilter
+                                        )
                                 )
                             }
                         }
@@ -740,7 +764,8 @@ fun CallConversationPopupDialog(
 private fun ConversationSingleCallLogCard(
     log: CallLogItem,
     onCallBack: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
@@ -768,7 +793,7 @@ private fun ConversationSingleCallLogCard(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("conversation_log_row_${log.id}"),
         shape = RoundedCornerShape(14.dp),
@@ -898,20 +923,44 @@ private fun ConversationLogFilterChip(
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) colorScheme.primary else colorScheme.surfaceVariant,
+        animationSpec = tween(200),
+        label = "conv_chip_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colorScheme.primary else colorScheme.outline,
+        animationSpec = tween(200),
+        label = "conv_chip_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
+        animationSpec = tween(180),
+        label = "conv_chip_text"
+    )
+    val chipScale by animateFloatAsState(
+        targetValue = if (selected) 1.04f else 1f,
+        animationSpec = MengiMotion.elasticSpring(),
+        label = "conv_chip_scale"
+    )
     Surface(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = chipScale
+                scaleY = chipScale
+            }
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+            .nextGenPressScale(pressedScale = 0.92f, onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) colorScheme.primary else colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, if (selected) colorScheme.primary else colorScheme.outline)
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
+            color = textColor,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         )
     }

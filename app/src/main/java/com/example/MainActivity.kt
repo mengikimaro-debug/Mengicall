@@ -37,20 +37,28 @@ class MainActivity : ComponentActivity() {
         runCatching { CallNotificationManager.ensureChannels(this) }
         handleIncomingIntent(intent)
 
-        // Sync system bar appearance & privacy shield with user preferences
+        // Sync system bar appearance & privacy shield with Android System Theme and user preferences
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.preferences
-                    .map { it.isDarkMode to it.screenShieldEnabled }
+                    .map { Triple(it.themeMode, it.isDarkMode, it.screenShieldEnabled) }
                     .distinctUntilChanged()
-                    .collect { (isDarkMode, screenShieldEnabled) ->
+                    .collect { (themeMode, _, screenShieldEnabled) ->
                         applyPrivacyScreenShield(screenShieldEnabled)
-                        val barStyle = if (isDarkMode) {
-                            androidx.activity.SystemBarStyle.dark(0xFF121417.toInt())
+                        val systemNightMode =
+                            (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                                android.content.res.Configuration.UI_MODE_NIGHT_YES
+                        val effectiveDark = when (themeMode) {
+                            com.example.data.AppThemeMode.SYSTEM -> systemNightMode
+                            com.example.data.AppThemeMode.DARK -> true
+                            com.example.data.AppThemeMode.LIGHT -> false
+                        }
+                        val barStyle = if (effectiveDark) {
+                            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                         } else {
                             androidx.activity.SystemBarStyle.light(
-                                0xFFF3F1EC.toInt(),
-                                0xFF121417.toInt()
+                                android.graphics.Color.TRANSPARENT,
+                                android.graphics.Color.TRANSPARENT
                             )
                         }
                         runCatching {

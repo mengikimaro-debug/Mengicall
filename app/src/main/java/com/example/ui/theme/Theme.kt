@@ -1,16 +1,22 @@
 package com.example.ui.theme
 
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.data.AppThemeMode
 
 @Immutable
 data class MengiExtendedColors(
@@ -122,31 +128,51 @@ private val MengiShapes = Shapes(
 )
 
 @Composable
+fun resolveEffectiveDarkTheme(themeMode: AppThemeMode): Boolean {
+    val systemDark = isSystemInDarkTheme()
+    return when (themeMode) {
+        AppThemeMode.SYSTEM -> systemDark
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+    }
+}
+
+@Composable
 fun MengiCallTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicSystemColors: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) MengiDarkColorScheme else MengiLightColorScheme
+    val context = LocalContext.current
+    val useDynamic = dynamicSystemColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val colorScheme = when {
+        useDynamic && darkTheme -> dynamicDarkColorScheme(context)
+        useDynamic && !darkTheme -> dynamicLightColorScheme(context)
+        darkTheme -> MengiDarkColorScheme
+        else -> MengiLightColorScheme
+    }
+
     val extendedColors = if (darkTheme) {
         MengiExtendedColors(
             emergency = CrimsonAlert,
             emergencyContainer = CrimsonDeep,
             favorite = AmberGold,
             favoriteContainer = AmberDeep,
-            shieldAccent = PhoneBlueDark,
-            cardBorder = ObsidianBorder,
-            glassBorder = ObsidianBorder,
-            glassSurface = ObsidianSurface,
-            glassSubtle = ObsidianCard,
-            glassSpecular = ObsidianBorder,
-            elevatedSurface = ObsidianElevated,
+            shieldAccent = colorScheme.primary,
+            cardBorder = if (useDynamic) colorScheme.outlineVariant else ObsidianBorder,
+            glassBorder = if (useDynamic) colorScheme.outlineVariant else ObsidianBorder,
+            glassSurface = colorScheme.surface,
+            glassSubtle = colorScheme.surfaceVariant,
+            glassSpecular = colorScheme.outline,
+            elevatedSurface = if (useDynamic) colorScheme.surfaceVariant else ObsidianElevated,
             incomingAccent = CallGreenDark,
             missedAccent = CrimsonAlert,
             goldAccent = AmberGold,
-            auroraPrimary = PhoneBlueDark,
+            auroraPrimary = colorScheme.primary,
             auroraSecondary = CallGreenDark,
-            auroraTertiary = CyanPulse,
-            messageIconBlue = MatteMessageBlueDark,
+            auroraTertiary = colorScheme.secondary,
+            messageIconBlue = if (useDynamic) colorScheme.primary else MatteMessageBlueDark,
             isDark = true
         )
     } else {
@@ -155,20 +181,20 @@ fun MengiCallTheme(
             emergencyContainer = CrimsonLightContainer,
             favorite = AmberLightAccent,
             favoriteContainer = AmberLightContainer,
-            shieldAccent = PhoneBlueLight,
-            cardBorder = AlabasterBorder,
-            glassBorder = AlabasterBorder,
-            glassSurface = AlabasterSurface,
-            glassSubtle = AlabasterCard,
-            glassSpecular = AlabasterBorder,
-            elevatedSurface = AlabasterElevated,
+            shieldAccent = colorScheme.primary,
+            cardBorder = if (useDynamic) colorScheme.outlineVariant else AlabasterBorder,
+            glassBorder = if (useDynamic) colorScheme.outlineVariant else AlabasterBorder,
+            glassSurface = colorScheme.surface,
+            glassSubtle = colorScheme.surfaceVariant,
+            glassSpecular = colorScheme.outline,
+            elevatedSurface = if (useDynamic) colorScheme.surfaceVariant else AlabasterElevated,
             incomingAccent = CallGreenLight,
             missedAccent = CrimsonLightError,
             goldAccent = AmberLightAccent,
-            auroraPrimary = PhoneBlueLight,
+            auroraPrimary = colorScheme.primary,
             auroraSecondary = CallGreenLight,
-            auroraTertiary = CyanLightSecondary,
-            messageIconBlue = MatteMessageBlueLight,
+            auroraTertiary = colorScheme.secondary,
+            messageIconBlue = if (useDynamic) colorScheme.primary else MatteMessageBlueLight,
             isDark = false
         )
     }

@@ -21,8 +21,16 @@ private val Context.mengiPrefsDataStore: DataStore<Preferences> by preferencesDa
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK
+}
+
 data class MengiPreferences(
     val isDarkMode: Boolean = true,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val useDynamicSystemColors: Boolean = true,
     val autoBlockUnknown: Boolean = true,
     val autoBlockFiveCallsEnabled: Boolean = true,
     val instantIncomingScreenEnabled: Boolean = true,
@@ -41,6 +49,8 @@ class UserPreferencesRepository(private val context: Context) {
 
     private object Keys {
         val DARK_MODE = booleanPreferencesKey("is_dark_mode")
+        val THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val DYNAMIC_SYSTEM_COLORS = booleanPreferencesKey("use_dynamic_system_colors")
         val AUTO_BLOCK_UNKNOWN = booleanPreferencesKey("auto_block_unknown")
         val AUTO_BLOCK_FIVE_CALLS = booleanPreferencesKey("auto_block_five_calls")
         val INSTANT_INCOMING_SCREEN = booleanPreferencesKey("instant_incoming_screen")
@@ -72,8 +82,15 @@ class UserPreferencesRepository(private val context: Context) {
             if (simModeName != null) SimSelectionMode.valueOf(simModeName) else SimSelectionMode.ASK_EVERY_TIME
         }.getOrDefault(SimSelectionMode.ASK_EVERY_TIME)
 
+        val savedThemeModeName = prefs[Keys.THEME_MODE]
+        val resolvedThemeMode = runCatching {
+            if (savedThemeModeName != null) AppThemeMode.valueOf(savedThemeModeName) else AppThemeMode.SYSTEM
+        }.getOrDefault(AppThemeMode.SYSTEM)
+
         MengiPreferences(
             isDarkMode = prefs[Keys.DARK_MODE] ?: true,
+            themeMode = resolvedThemeMode,
+            useDynamicSystemColors = prefs[Keys.DYNAMIC_SYSTEM_COLORS] ?: true,
             autoBlockUnknown = prefs[Keys.AUTO_BLOCK_UNKNOWN] ?: true,
             autoBlockFiveCallsEnabled = prefs[Keys.AUTO_BLOCK_FIVE_CALLS] ?: true,
             instantIncomingScreenEnabled = prefs[Keys.INSTANT_INCOMING_SCREEN] ?: true,
@@ -93,7 +110,22 @@ class UserPreferencesRepository(private val context: Context) {
         .getOrDefault(MengiPreferences())
 
     suspend fun setDarkMode(enabled: Boolean) {
-        context.mengiPrefsDataStore.edit { it[Keys.DARK_MODE] = enabled }
+        context.mengiPrefsDataStore.edit {
+            it[Keys.DARK_MODE] = enabled
+            it[Keys.THEME_MODE] = if (enabled) AppThemeMode.DARK.name else AppThemeMode.LIGHT.name
+        }
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.mengiPrefsDataStore.edit {
+            it[Keys.THEME_MODE] = mode.name
+            if (mode == AppThemeMode.DARK) it[Keys.DARK_MODE] = true
+            else if (mode == AppThemeMode.LIGHT) it[Keys.DARK_MODE] = false
+        }
+    }
+
+    suspend fun setUseDynamicSystemColors(enabled: Boolean) {
+        context.mengiPrefsDataStore.edit { it[Keys.DYNAMIC_SYSTEM_COLORS] = enabled }
     }
 
     suspend fun setAutoBlockUnknown(enabled: Boolean) {
@@ -147,6 +179,8 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun restoreFromBackup(restored: MengiPreferences) {
         context.mengiPrefsDataStore.edit { prefs ->
             prefs[Keys.DARK_MODE] = restored.isDarkMode
+            prefs[Keys.THEME_MODE] = restored.themeMode.name
+            prefs[Keys.DYNAMIC_SYSTEM_COLORS] = restored.useDynamicSystemColors
             prefs[Keys.AUTO_BLOCK_UNKNOWN] = restored.autoBlockUnknown
             prefs[Keys.AUTO_BLOCK_FIVE_CALLS] = restored.autoBlockFiveCallsEnabled
             prefs[Keys.INSTANT_INCOMING_SCREEN] = restored.instantIncomingScreenEnabled

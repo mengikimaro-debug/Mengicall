@@ -107,22 +107,19 @@ fun MengiSlideBottomBar(
                 val clampedPosition = (currentPage + pageOffsetFraction).coerceIn(0f, (tabs.size - 1).toFloat())
                 val animatedOffset by animateDpAsState(
                     targetValue = tabWidth * clampedPosition,
-                    animationSpec = spring(
-                        dampingRatio = 0.72f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                    animationSpec = MengiMotion.spatialSpring(),
                     label = "oneui_slide_bar_indicator"
                 )
-                // Subtle liquid pill stretch while swiping across tabs
-                val swipeStretch = 1f + (abs(pageOffsetFraction).coerceIn(0f, 0.5f) * 0.12f)
+                // Expressive liquid rubber pill stretch while swiping across tabs
+                val absSwipe = abs(pageOffsetFraction).coerceIn(0f, 0.5f)
                 val pillScaleX by animateFloatAsState(
-                    targetValue = swipeStretch,
-                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                    targetValue = 1f + (absSwipe * 0.20f),
+                    animationSpec = MengiMotion.snappySpring(),
                     label = "pill_stretch_x"
                 )
                 val pillScaleY by animateFloatAsState(
-                    targetValue = 1f - (abs(pageOffsetFraction).coerceIn(0f, 0.5f) * 0.08f),
-                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                    targetValue = 1f - (absSwipe * 0.13f),
+                    animationSpec = MengiMotion.snappySpring(),
                     label = "pill_squash_y"
                 )
 
@@ -153,27 +150,35 @@ fun MengiSlideBottomBar(
 
                         val contentColor by animateColorAsState(
                             targetValue = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                            animationSpec = tween(durationMillis = 200),
+                            animationSpec = tween(durationMillis = 210),
                             label = "oneui_tab_color_$index"
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = when {
-                                isPressed -> 0.88f
-                                isSelected -> 1.12f
-                                else -> 0.96f
+                                isPressed -> 0.84f
+                                isSelected -> 1.16f
+                                else -> 0.94f
                             },
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
+                            animationSpec = MengiMotion.elasticSpring(),
                             label = "oneui_tab_icon_scale_$index"
                         )
+                        val iconLiftY by animateFloatAsState(
+                            targetValue = if (isSelected) -1.5f else 0f,
+                            animationSpec = MengiMotion.elasticSpring(),
+                            label = "oneui_tab_icon_lift_$index"
+                        )
+                        val iconTiltZ by animateFloatAsState(
+                            targetValue = when {
+                                isPressed -> -6f
+                                isSelected -> 0f
+                                else -> 4f
+                            },
+                            animationSpec = MengiMotion.snappySpring(),
+                            label = "oneui_tab_icon_tilt_$index"
+                        )
                         val tabPressScale by animateFloatAsState(
-                            targetValue = if (isPressed) 0.94f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = 0.6f,
-                                stiffness = Spring.StiffnessMedium
-                            ),
+                            targetValue = if (isPressed) 0.92f else 1f,
+                            animationSpec = MengiMotion.snappySpring(),
                             label = "oneui_tab_press_$index"
                         )
 
@@ -204,6 +209,8 @@ fun MengiSlideBottomBar(
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale
+                                        translationY = iconLiftY
+                                        rotationZ = iconTiltZ
                                     }
                             )
                             Spacer(modifier = Modifier.width(6.dp))

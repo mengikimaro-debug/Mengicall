@@ -40,12 +40,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Star
@@ -79,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.AppThemeMode
 import com.example.data.CloudUser
 import com.example.data.MengiPreferences
 import com.example.data.SimSelectionMode
@@ -104,15 +107,17 @@ fun MengiRightOptionsPopup(
     onOpenUpdates: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectSimMode: (SimSelectionMode) -> Unit,
-    onToggleVibration: (Boolean) -> Unit,
-    onToggleDarkMode: (Boolean) -> Unit
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onToggleVibration: (Boolean) -> Unit
 ) {
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
     var expandSimPicker by remember { mutableStateOf(false) }
+    var expandThemePicker by remember { mutableStateOf(false) }
 
     BackHandler(enabled = visible) {
         expandSimPicker = false
+        expandThemePicker = false
         onDismiss()
     }
 
@@ -149,21 +154,18 @@ fun MengiRightOptionsPopup(
             )
         }
 
-        // Right-side floating One UI 8.5 Pop View Card with expressive spring reveal
+        // Right-side floating Pop View Card with expressive hero spring corner bloom
         AnimatedVisibility(
             visible = visible,
             enter = scaleIn(
-                initialScale = 0.82f,
-                transformOrigin = TransformOrigin(0.96f, 0f),
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(animationSpec = tween(160)),
+                initialScale = 0.78f,
+                transformOrigin = TransformOrigin(0.95f, 0.02f),
+                animationSpec = MengiMotion.heroSpring()
+            ) + fadeIn(animationSpec = tween(180)),
             exit = scaleOut(
-                targetScale = 0.86f,
-                transformOrigin = TransformOrigin(0.96f, 0f),
-                animationSpec = tween(140)
+                targetScale = 0.84f,
+                transformOrigin = TransformOrigin(0.95f, 0.02f),
+                animationSpec = tween(150)
             ) + fadeOut(animationSpec = tween(130)),
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -173,12 +175,22 @@ fun MengiRightOptionsPopup(
         ) {
             val isBackupActive = cloudUser != null
             val isVibrationActive = preferences.vibrationEnabled
-            val isDarkActive = preferences.isDarkMode
 
             val activeSimLabel = when (preferences.simSelectionMode) {
                 SimSelectionMode.ASK_EVERY_TIME -> "SIM: Ask"
                 SimSelectionMode.SIM_1 -> "Line 1"
                 SimSelectionMode.SIM_2 -> "Line 2"
+            }
+
+            val activeThemeLabel = when (preferences.themeMode) {
+                AppThemeMode.SYSTEM -> "System"
+                AppThemeMode.LIGHT -> "Light"
+                AppThemeMode.DARK -> "Dark"
+            }
+            val activeThemeIcon = when (preferences.themeMode) {
+                AppThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
+                AppThemeMode.LIGHT -> Icons.Filled.LightMode
+                AppThemeMode.DARK -> Icons.Filled.DarkMode
             }
 
             Surface(
@@ -201,7 +213,7 @@ fun MengiRightOptionsPopup(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 14.dp, vertical = 14.dp)
-                        .animateContentSize(),
+                        .animateContentSize(animationSpec = MengiMotion.spatialSpring()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Crisp Pop View Header
@@ -289,7 +301,20 @@ fun MengiRightOptionsPopup(
                                     simMode = preferences.simSelectionMode,
                                     label = activeSimLabel,
                                     expanded = expandSimPicker,
-                                    onClick = { expandSimPicker = !expandSimPicker }
+                                    onClick = {
+                                        expandSimPicker = !expandSimPicker
+                                        if (expandSimPicker) expandThemePicker = false
+                                    }
+                                )
+
+                                PopViewThemeChip(
+                                    icon = activeThemeIcon,
+                                    label = activeThemeLabel,
+                                    expanded = expandThemePicker,
+                                    onClick = {
+                                        expandThemePicker = !expandThemePicker
+                                        if (expandThemePicker) expandSimPicker = false
+                                    }
                                 )
 
                                 if (isBackupActive) {
@@ -300,6 +325,7 @@ fun MengiRightOptionsPopup(
                                         testTag = "opt_backup",
                                         onClick = {
                                             expandSimPicker = false
+                                            expandThemePicker = false
                                             onDismiss()
                                             onOpenBackupHub()
                                         }
@@ -313,16 +339,6 @@ fun MengiRightOptionsPopup(
                                         accentColor = extendedColors.incomingAccent,
                                         testTag = "opt_toggle_vibration",
                                         onClick = { onToggleVibration(false) }
-                                    )
-                                }
-
-                                if (isDarkActive) {
-                                    PopViewActiveMiniChip(
-                                        icon = Icons.Filled.DarkMode,
-                                        label = "Dark",
-                                        accentColor = colorScheme.primary,
-                                        testTag = "opt_toggle_dark_mode",
-                                        onClick = { onToggleDarkMode(false) }
                                     )
                                 }
                             }
@@ -340,10 +356,24 @@ fun MengiRightOptionsPopup(
                                     }
                                 )
                             }
+
+                            AnimatedVisibility(
+                                visible = expandThemePicker,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                PopViewThemeSelectorRow(
+                                    currentMode = preferences.themeMode,
+                                    onSelectMode = { mode ->
+                                        onSelectThemeMode(mode)
+                                        expandThemePicker = false
+                                    }
+                                )
+                            }
                         }
                     }
 
-                    // High-Contrast Crisp Option Rows
+                    // High-Contrast Crisp Option Rows with Staggered Kinetic Cascade
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         PopViewOptionRow(
                             icon = Icons.Filled.Star,
@@ -351,6 +381,7 @@ fun MengiRightOptionsPopup(
                             accentColor = extendedColors.favorite,
                             badge = if (favoritesCount > 0) favoritesCount.toString() else null,
                             testTag = "opt_favorites",
+                            modifier = Modifier.mengiKineticCascade(index = 0, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -363,6 +394,7 @@ fun MengiRightOptionsPopup(
                             title = stringResource(R.string.analytics_title),
                             accentColor = colorScheme.primary,
                             testTag = "opt_analytics",
+                            modifier = Modifier.mengiKineticCascade(index = 1, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -376,6 +408,7 @@ fun MengiRightOptionsPopup(
                                 title = stringResource(R.string.backup_hub_title),
                                 accentColor = colorScheme.primary,
                                 testTag = "opt_backup",
+                                modifier = Modifier.mengiKineticCascade(index = 2, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
                                 onClick = {
                                     expandSimPicker = false
                                     onDismiss()
@@ -391,18 +424,8 @@ fun MengiRightOptionsPopup(
                                 accentColor = colorScheme.secondary,
                                 checked = false,
                                 onCheckedChange = onToggleVibration,
-                                testTag = "opt_toggle_vibration"
-                            )
-                        }
-
-                        if (!isDarkActive) {
-                            PopViewToggleRow(
-                                icon = Icons.Filled.DarkMode,
-                                title = stringResource(R.string.dark_mode_title),
-                                accentColor = colorScheme.tertiary,
-                                checked = false,
-                                onCheckedChange = onToggleDarkMode,
-                                testTag = "opt_toggle_dark_mode"
+                                testTag = "opt_toggle_vibration",
+                                modifier = Modifier.mengiKineticCascade(index = 3, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f)
                             )
                         }
 
@@ -412,6 +435,7 @@ fun MengiRightOptionsPopup(
                             accentColor = if (hasPendingUpdate) extendedColors.incomingAccent else colorScheme.primary,
                             badge = if (hasPendingUpdate) "New" else null,
                             testTag = "opt_app_updates",
+                            modifier = Modifier.mengiKineticCascade(index = 4, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -424,6 +448,7 @@ fun MengiRightOptionsPopup(
                             title = stringResource(R.string.settings_title),
                             accentColor = colorScheme.onSurface,
                             testTag = "opt_settings",
+                            modifier = Modifier.mengiKineticCascade(index = 5, triggerKey = visible, staggerStepMs = 26L, slideDistancePx = 20f),
                             onClick = {
                                 expandSimPicker = false
                                 onDismiss()
@@ -594,6 +619,98 @@ private fun PopViewSimSelectorRow(
 }
 
 @Composable
+private fun PopViewThemeChip(
+    icon: ImageVector,
+    label: String,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    val extendedColors = LocalMengiColors.current
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .nextGenPressScale(pressedScale = 0.94f, onClick = onClick)
+            .testTag("opt_theme_minimized_chip"),
+        shape = RoundedCornerShape(14.dp),
+        color = if (expanded) colorScheme.primaryContainer else colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) colorScheme.primary else extendedColors.cardBorder
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (expanded) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                maxLines = 1
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = if (expanded) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PopViewThemeSelectorRow(
+    currentMode: AppThemeMode,
+    onSelectMode: (AppThemeMode) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colorScheme.surface)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        PopViewSimSegment(
+            label = "System",
+            selected = currentMode == AppThemeMode.SYSTEM,
+            onClick = { onSelectMode(AppThemeMode.SYSTEM) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("opt_theme_system")
+        )
+        PopViewSimSegment(
+            label = "Light",
+            selected = currentMode == AppThemeMode.LIGHT,
+            onClick = { onSelectMode(AppThemeMode.LIGHT) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("opt_theme_light")
+        )
+        PopViewSimSegment(
+            label = "Dark",
+            selected = currentMode == AppThemeMode.DARK,
+            onClick = { onSelectMode(AppThemeMode.DARK) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("opt_theme_dark")
+        )
+    }
+}
+
+@Composable
 private fun PopViewSimSegment(
     label: String,
     selected: Boolean,
@@ -632,12 +749,13 @@ private fun PopViewOptionRow(
     accentColor: Color,
     testTag: String,
     badge: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(18.dp))
@@ -713,12 +831,13 @@ private fun PopViewToggleRow(
     accentColor: Color,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalMengiColors.current
     val colorScheme = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp),
         shape = RoundedCornerShape(18.dp),

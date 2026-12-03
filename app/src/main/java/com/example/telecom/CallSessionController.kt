@@ -728,6 +728,7 @@ object CallSessionController {
         val appContext = context.applicationContext
         val cid = callId(call)
         val mappedPhase = mapTelecomState(state)
+        val wasAlreadyConnected = callWasConnectedById[cid] == true
 
         if (mappedPhase == CallPhase.ACTIVE) {
             callWasConnectedById[cid] = true
@@ -739,6 +740,8 @@ object CallSessionController {
             callSimSlotsById.remove(cid)
             callWasConnectedById.remove(cid)
             telecomCalls.remove(call)
+            // Mandatory vibration whenever a call ends or drops (remote disconnect or local hangup)
+            HapticVibrationManager.vibrateCallEnded(appContext)
             if (telecomCalls.isEmpty()) {
                 activeTelecomCall = null
                 finalizeCallSession(appContext, finalDirection)
@@ -752,7 +755,11 @@ object CallSessionController {
         rebuildTelecomMultiCallState(appContext)
 
         if (mappedPhase == CallPhase.ACTIVE) {
-            HapticVibrationManager.stopVibration(appContext)
+            // Mandatory vibration the moment a call connects/answers (never call stopVibration here,
+            // which would cancel the answer pulse mid-flight!)
+            if (!wasAlreadyConnected) {
+                HapticVibrationManager.vibrateCallAnswered(appContext)
+            }
             releaseIncomingWakeLock()
             startCallTimer()
         }
@@ -764,8 +771,11 @@ object CallSessionController {
         callDirectionsById.remove(cid)
         callSimSlotsById.remove(cid)
         callWasConnectedById.remove(cid)
-        telecomCalls.remove(call)
+        val wasTracked = telecomCalls.remove(call)
         val appContext = context.applicationContext
+        if (wasTracked) {
+            HapticVibrationManager.vibrateCallEnded(appContext)
+        }
         if (telecomCalls.isEmpty()) {
             activeTelecomCall = null
             if (_session.value != null) {
@@ -973,6 +983,7 @@ object CallSessionController {
 
     fun endOrRejectCall(context: Context) {
         val appContext = context.applicationContext
+        HapticVibrationManager.vibrateCallEnded(appContext)
         val current = _session.value
         val activeCallRef = activeTelecomCall
         val callsSnapshot = telecomCalls.toList()

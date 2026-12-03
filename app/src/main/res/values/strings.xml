@@ -66,6 +66,12 @@
     <string name="prefer_mengitex_title">Link with Mengitex</string>
     <string name="mengitex_link_title">Mengitex Link</string>
     <string name="dark_mode_title">Dark Mode</string>
+    <string name="system_theme_title">Android System Theme</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="dynamic_system_colors_title">Android Wallpaper Colors</string>
+    <string name="open_android_display_settings">Android Display &amp; Theme</string>
     <string name="blocked_numbers_title">Blocked Numbers</string>
 
     <!-- Notification Channels -->

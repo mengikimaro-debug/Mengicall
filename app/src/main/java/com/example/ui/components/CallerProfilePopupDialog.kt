@@ -170,6 +170,7 @@ fun CallerProfilePopupDialog(
                 .widthIn(max = 500.dp)
                 .heightIn(max = 680.dp)
                 .padding(horizontal = 16.dp, vertical = 20.dp)
+                .mengiPopupHeroReveal()
                 .testTag("caller_profile_popup_dialog"),
             shape = RoundedCornerShape(28.dp),
             color = colorScheme.surface,

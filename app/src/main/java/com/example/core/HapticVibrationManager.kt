@@ -1,20 +1,28 @@
 package com.example.core
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.SystemClock
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Tactile Vibrator Manager for MengiCall.
- * Provides crisp haptics across the app, rhythmic vibration on incoming calls,
- * confirmation pulse on answer, and distinct double-pulse vibration on call hang-up.
+ * Guarantees mandatory, unmistakable tactile vibration whenever a call is answered
+ * and whenever a call is hung up, rejected, or disconnected remotely — using Android
+ * communication vibration attributes so OEM in-call policies never suppress call feedback.
  */
 object HapticVibrationManager {
 
     private val vibrationEnabled = AtomicBoolean(true)
+    private val lastCallAnswerPulseAtMs = AtomicLong(0L)
+    private val lastCallEndPulseAtMs = AtomicLong(0L)
+    private const val CALL_PULSE_DEBOUNCE_MS = 450L
 
     fun setEnabled(enabled: Boolean) {
         vibrationEnabled.set(enabled)
@@ -39,31 +47,50 @@ object HapticVibrationManager {
     /** Crisp mechanical key tap for dialpad numbers and primary buttons. */
     fun vibrateDialKey(context: Context) {
         if (!vibrationEnabled.get()) return
-        vibrateOneShot(context, durationMs = 20L, amplitude = 110)
+        vibrateOneShot(context, durationMs = 20L, amplitude = 110, isMandatoryCallEvent = false)
     }
 
     /** Subtle glide pulse when sliding between Recent, Contacts, and Favorites. */
     fun vibrateTabSlide(context: Context) {
         if (!vibrationEnabled.get()) return
-        vibrateOneShot(context, durationMs = 14L, amplitude = 85)
+        vibrateOneShot(context, durationMs = 14L, amplitude = 85, isMandatoryCallEvent = false)
     }
 
-    /** Confirmation pulse when user answers an incoming call. */
+    /**
+     * MANDATORY confirmation pulse whenever an incoming or outgoing call is answered/connected.
+     * Preempts incoming ring vibration cleanly without async-cancel race conditions.
+     */
     fun vibrateCallAnswered(context: Context) {
-        if (!vibrationEnabled.get()) return
-        stopVibration(context)
-        vibrateOneShot(context, durationMs = 70L, amplitude = 190)
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastCallAnswerPulseAtMs.get()
+        if (now - prev < CALL_PULSE_DEBOUNCE_MS) return
+        if (!lastCallAnswerPulseAtMs.compareAndSet(prev, now)) return
+
+        vibrateOneShot(
+            context = context,
+            durationMs = 115L,
+            amplitude = 255,
+            isMandatoryCallEvent = true
+        )
     }
 
-    /** Distinct double-pulse vibration when hanging up or rejecting a call. */
+    /**
+     * MANDATORY distinct double-pulse vibration whenever a call is hung up, rejected,
+     * or disconnected by the other party / network.
+     */
     fun vibrateCallEnded(context: Context) {
-        if (!vibrationEnabled.get()) return
-        stopVibration(context)
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastCallEndPulseAtMs.get()
+        if (now - prev < CALL_PULSE_DEBOUNCE_MS) return
+        if (!lastCallEndPulseAtMs.compareAndSet(prev, now)) return
+
         vibrateWaveform(
             context = context,
-            timings = longArrayOf(0L, 95L, 75L, 145L),
-            amplitudes = intArrayOf(0, 210, 0, 240),
-            repeat = -1
+            timings = longArrayOf(0L, 120L, 80L, 165L),
+            amplitudes = intArrayOf(0, 255, 0, 255),
+            repeat = -1,
+            isMandatoryCallEvent = true,
+            isRingtone = false
         )
     }
 
@@ -74,7 +101,9 @@ object HapticVibrationManager {
             context = context,
             timings = longArrayOf(0L, 420L, 260L, 420L, 950L),
             amplitudes = intArrayOf(0, 220, 0, 255, 0),
-            repeat = 0
+            repeat = 0,
+            isMandatoryCallEvent = true,
+            isRingtone = true
         )
     }
 
@@ -85,7 +114,9 @@ object HapticVibrationManager {
             context = context,
             timings = longArrayOf(0L, 60L, 60L, 80L),
             amplitudes = intArrayOf(0, 170, 0, 210),
-            repeat = -1
+            repeat = -1,
+            isMandatoryCallEvent = false,
+            isRingtone = false
         )
     }
 
@@ -98,13 +129,35 @@ object HapticVibrationManager {
     }
 
     @Suppress("DEPRECATION")
-    private fun vibrateOneShot(context: Context, durationMs: Long, amplitude: Int) {
+    private fun vibrateOneShot(
+        context: Context,
+        durationMs: Long,
+        amplitude: Int,
+        isMandatoryCallEvent: Boolean
+    ) {
         try {
             val vibrator = getVibrator(context) ?: return
             if (!vibrator.hasVibrator()) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val safeAmplitude = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
-                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, safeAmplitude))
+                val effect = VibrationEffect.createOneShot(durationMs, safeAmplitude)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val usage = if (isMandatoryCallEvent) {
+                        VibrationAttributes.USAGE_COMMUNICATION_REQUEST
+                    } else {
+                        VibrationAttributes.USAGE_TOUCH
+                    }
+                    val attrs = VibrationAttributes.Builder().setUsage(usage).build()
+                    vibrator.vibrate(effect, attrs)
+                } else if (isMandatoryCallEvent) {
+                    val audioAttrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    vibrator.vibrate(effect, audioAttrs)
+                } else {
+                    vibrator.vibrate(effect)
+                }
             } else {
                 vibrator.vibrate(durationMs)
             }
@@ -118,7 +171,9 @@ object HapticVibrationManager {
         context: Context,
         timings: LongArray,
         amplitudes: IntArray,
-        repeat: Int
+        repeat: Int,
+        isMandatoryCallEvent: Boolean,
+        isRingtone: Boolean
     ) {
         try {
             val vibrator = getVibrator(context) ?: return
@@ -129,7 +184,28 @@ object HapticVibrationManager {
                 } else {
                     VibrationEffect.createWaveform(timings, repeat)
                 }
-                vibrator.vibrate(effect)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val usage = when {
+                        isRingtone -> VibrationAttributes.USAGE_RINGTONE
+                        isMandatoryCallEvent -> VibrationAttributes.USAGE_COMMUNICATION_REQUEST
+                        else -> VibrationAttributes.USAGE_NOTIFICATION
+                    }
+                    val attrs = VibrationAttributes.Builder().setUsage(usage).build()
+                    vibrator.vibrate(effect, attrs)
+                } else if (isMandatoryCallEvent) {
+                    val audioUsage = if (isRingtone) {
+                        AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+                    } else {
+                        AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING
+                    }
+                    val audioAttrs = AudioAttributes.Builder()
+                        .setUsage(audioUsage)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    vibrator.vibrate(effect, audioAttrs)
+                } else {
+                    vibrator.vibrate(effect)
+                }
             } else {
                 vibrator.vibrate(timings, repeat)
             }

@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,10 +41,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,9 +58,12 @@ import com.example.core.CryptoManager
 import com.example.data.ContactItem
 import com.example.ui.components.ContactMonogramAvatar
 import com.example.ui.components.MengiEmptyState
+import com.example.ui.components.MengiMotion
 import com.example.ui.components.NextGenGlassCard
 import com.example.ui.components.NextGenIconOrb
 import com.example.ui.components.NextGenSectionHeader
+import com.example.ui.components.mengiViewportDepthMotion
+import com.example.ui.components.nextGenPressScale
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMengiColors
 
@@ -72,8 +82,13 @@ fun ContactsScreen(
     modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalMengiColors.current
+    val listState = rememberLazyListState()
+    val distinctContacts = remember(contacts) {
+        contacts.distinctBy { "${it.id}_${it.phoneNumber}" }
+    }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
@@ -186,10 +201,11 @@ fun ContactsScreen(
                 )
             }
 
-            items(
-                items = contacts.distinctBy { "${it.id}_${it.phoneNumber}" },
-                key = { "${it.id}_${it.phoneNumber}" }
-            ) { contact ->
+            itemsIndexed(
+                items = distinctContacts,
+                key = { _, it -> "${it.id}_${it.phoneNumber}" }
+            ) { index, contact ->
+                val itemKey = "${contact.id}_${contact.phoneNumber}"
                 val totalCalls = (listOf(contact.phoneNumber) + contact.extraPhoneNumbers)
                     .map { CryptoManager.normalizePhone(it) }
                     .distinct()
@@ -200,7 +216,18 @@ fun ContactsScreen(
                     onCall = { onCallContact(contact) },
                     onMessage = { onMessageContact(contact) },
                     onToggleFavorite = { onToggleFavorite(contact) },
-                    onOpenDetail = { onOpenContactDetail(contact) }
+                    onOpenDetail = { onOpenContactDetail(contact) },
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = tween(210),
+                            placementSpec = MengiMotion.itemPlacementSpring,
+                            fadeOutSpec = tween(170)
+                        )
+                        .mengiViewportDepthMotion(
+                            listState = listState,
+                            itemKey = itemKey,
+                            index = index
+                        )
                 )
             }
         }
@@ -216,7 +243,7 @@ private fun EmergencyQuickChip(
     Surface(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .nextGenPressScale(pressedScale = 0.93f, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, extendedColors.emergency)
@@ -272,12 +299,13 @@ private fun ContactRowCard(
     onCall: () -> Unit,
     onMessage: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onOpenDetail: () -> Unit
+    onOpenDetail: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalMengiColors.current
 
     NextGenGlassCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("contact_card_${contact.id}"),
         cornerRadius = 18.dp,
@@ -357,12 +385,34 @@ private fun ContactRowCard(
                 }
             }
 
+            val favScale by animateFloatAsState(
+                targetValue = if (contact.isFavorite) 1.18f else 1f,
+                animationSpec = MengiMotion.elasticSpring(),
+                label = "contact_fav_scale_${contact.id}"
+            )
+            val favRotation by animateFloatAsState(
+                targetValue = if (contact.isFavorite) 72f else 0f,
+                animationSpec = MengiMotion.elasticSpring(),
+                label = "contact_fav_rot_${contact.id}"
+            )
+            val favTint by animateColorAsState(
+                targetValue = if (contact.isFavorite) extendedColors.favorite else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(200),
+                label = "contact_fav_tint_${contact.id}"
+            )
+
             IconButton(onClick = onToggleFavorite) {
                 Icon(
                     imageVector = if (contact.isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
                     contentDescription = stringResource(R.string.cd_favorite_toggle),
-                    tint = if (contact.isFavorite) extendedColors.favorite else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(21.dp)
+                    tint = favTint,
+                    modifier = Modifier
+                        .size(21.dp)
+                        .graphicsLayer {
+                            scaleX = favScale
+                            scaleY = favScale
+                            rotationZ = favRotation
+                        }
                 )
             }
 
@@ -375,13 +425,13 @@ private fun ContactRowCard(
                 )
             }
 
-            // Classic Solid Green Call Icon Button
+            // Classic Solid Green Call Icon Button with elastic press spring
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(extendedColors.incomingAccent)
-                    .clickable(onClick = onCall),
+                    .nextGenPressScale(pressedScale = 0.85f, onClick = onCall),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
