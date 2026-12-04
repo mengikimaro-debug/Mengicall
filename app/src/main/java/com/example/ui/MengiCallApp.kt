@@ -258,13 +258,23 @@ fun MengiCallApp(
             AuthorityActionType.DO_NOT_DISTURB_ACCESS -> AndroidAuthorityManager.openDoNotDisturbSettings(context)
             AuthorityActionType.BATTERY_UNRESTRICTED -> AndroidAuthorityManager.openBatteryUnrestrictedSettings(context)
             AuthorityActionType.NOTIFICATIONS_SETTINGS -> AndroidAuthorityManager.openAppNotificationsSettings(context)
+            AuthorityActionType.INSTALL_UNKNOWN_APPS -> {
+                runCatching {
+                    context.startActivity(
+                        GitHubAppUpdater.createUnknownSourcesSettingsIntent(context)
+                    )
+                }.onFailure {
+                    AndroidAuthorityManager.openAppDetailsSettings(context)
+                }
+            }
         }
     }
 
     fun upgradeSystemAll() {
         viewModel.refreshDeviceData()
         viewModel.checkForAppUpdatesNow()
-        val firstPending = authoritySnapshot.items.firstOrNull { !it.granted }
+        val liveSnapshot = AndroidAuthorityManager.inspectAuthority(context)
+        val firstPending = liveSnapshot.items.firstOrNull { !it.granted }
         if (firstPending != null) {
             invokeAuthorityAction(firstPending.actionType)
         } else {
@@ -311,10 +321,11 @@ fun MengiCallApp(
 
     val installConfirmLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
-    ) {
+    ) { result ->
+        val canceled = result.resultCode == android.app.Activity.RESULT_CANCELED
         scope.launch {
-            kotlinx.coroutines.delay(900L)
-            GitHubAppUpdater.onConfirmUiDismissedIfStillInstalling()
+            kotlinx.coroutines.delay(if (canceled) 2_200L else 5_000L)
+            GitHubAppUpdater.onConfirmUiDismissedIfStillInstalling(wasCanceledByUser = canceled)
         }
     }
 

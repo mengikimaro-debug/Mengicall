@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingIntent(intent)
     }
 
@@ -118,7 +119,11 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         runCatching {
-            if (intent.getBooleanExtra(EXTRA_OPEN_CALL_POPUP, false)) {
+            if (intent.getBooleanExtra(EXTRA_ANSWER_CALL, false)) {
+                configureLockscreenVisibility(keepScreenOn = true)
+                CallSessionController.setAppInForeground(this, true)
+                CallSessionController.answerCall(this, keepPopupIfPopup = false)
+            } else if (intent.getBooleanExtra(EXTRA_OPEN_CALL_POPUP, false)) {
                 configureLockscreenVisibility(keepScreenOn = true)
                 CallSessionController.setAppInForeground(this, true)
                 CallSessionController.expandToFullScreen(this)
@@ -170,6 +175,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_CALL_POPUP = "extra_open_call_popup"
+        const val EXTRA_ANSWER_CALL = "extra_answer_call"
         const val EXTRA_OPEN_RECENTS_TAB = "extra_open_recents_tab"
     }
 }

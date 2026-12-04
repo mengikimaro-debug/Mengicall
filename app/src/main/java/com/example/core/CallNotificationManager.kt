@@ -36,13 +36,16 @@ import kotlin.math.abs
  */
 object CallNotificationManager {
 
-    const val CHANNEL_INCOMING_CALLS = "mengicall_incoming_calls_v2"
+    const val CHANNEL_INCOMING_CALLS = "mengicall_incoming_calls_v3"
+    private const val LEGACY_CHANNEL_INCOMING_CALLS_V2 = "mengicall_incoming_calls_v2"
     const val CHANNEL_CALL_FOREGROUND_SILENT = "mengicall_call_foreground_silent_v1"
     const val CHANNEL_ACTIVE_CALL = "mengicall_active_call_v2"
     const val CHANNEL_MISSED_CALLS = "mengicall_missed_calls_v1"
+    const val CHANNEL_APP_UPDATES = "mengicall_app_updates_v1"
 
     const val NOTIFICATION_ID_CALL = 4101
     private const val NOTIFICATION_ID_MISSED_BASE = 4200
+    const val NOTIFICATION_ID_APP_UPDATE = 4301
     private const val MISSED_DEDUP_WINDOW_MS = 6_000L
 
     private val missedCountsByKey = ConcurrentHashMap<String, Int>()
@@ -87,23 +90,20 @@ object CallNotificationManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val ringtoneUri = runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) }.getOrNull()
-            val ringtoneAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
+            // Clean up legacy incoming channel that had a competing notification sound
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_INCOMING_CALLS_V2) }
 
+            // Android Telecom natively plays the device/SIM/contact ringtone for our Default Dialer
+            // InCallService, so this high-priority CallStyle channel keeps sound/vibration null to
+            // prevent double-ringing or audio-focus cutoffs while ensuring full heads-up & lockscreen display.
             val incomingChannel = NotificationChannel(
                 CHANNEL_INCOMING_CALLS,
                 context.getString(R.string.channel_incoming_calls),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Single authoritative incoming call alert when MengiCall is in background or screen is locked"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 420L, 260L, 420L)
-                if (ringtoneUri != null) {
-                    setSound(ringtoneUri, ringtoneAttributes)
-                }
+                description = "Incoming call heads-up pop-up and full-screen lockscreen alerts"
+                setSound(null, null)
+                enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 runCatching { setBypassDnd(true) }
             }
@@ -155,10 +155,22 @@ object CallNotificationManager {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
 
+            val updatesChannel = NotificationChannel(
+                CHANNEL_APP_UPDATES,
+                context.getString(R.string.channel_app_updates),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Automatic MengiCall release downloads and one-tap in-place installation alerts"
+                enableVibration(false)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+
             manager.createNotificationChannel(incomingChannel)
             manager.createNotificationChannel(silentForegroundChannel)
             manager.createNotificationChannel(activeChannel)
             manager.createNotificationChannel(missedChannel)
+            manager.createNotificationChannel(updatesChannel)
         }
     }
 
@@ -174,17 +186,42 @@ object CallNotificationManager {
         }
     }
 
-    private fun createOpenCallPendingIntent(context: Context, requestCode: Int): PendingIntent {
+    private fun createOpenCallPendingIntent(
+        context: Context,
+        requestCode: Int,
+        isFullScreenLaunch: Boolean = false
+    ): PendingIntent {
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                if (isFullScreenLaunch) Intent.FLAG_ACTIVITY_NO_USER_ACTION else 0
             putExtra(MainActivity.EXTRA_OPEN_CALL_POPUP, true)
         }
         return PendingIntent.getActivity(
             context,
             requestCode,
             openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun createAnswerActivityPendingIntent(
+        context: Context,
+        requestCode: Int,
+        forceFullScreen: Boolean = false
+    ): PendingIntent {
+        val intent = Intent(context, com.example.telecom.CallActionActivity::class.java).apply {
+            action = com.example.telecom.CallActionActivity.ACTION_ANSWER_CALL
+            putExtra(com.example.telecom.CallActionActivity.EXTRA_FORCE_FULLSCREEN, forceFullScreen)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
@@ -196,6 +233,7 @@ object CallNotificationManager {
     ): PendingIntent {
         val intent = Intent(context, CallNotificationActionReceiver::class.java).apply {
             this.action = action
+            setPackage(context.packageName)
         }
         return PendingIntent.getBroadcast(
             context,
@@ -207,22 +245,24 @@ object CallNotificationManager {
 
     /**
      * Builds the official Android [NotificationCompat.CallStyle.forIncomingCall] notification.
-     * Used ONLY when MengiCall is NOT already on screen so there is strictly ONE popup.
+     * Used when MengiCall is in the background or screen is locked so Android shows a single
+     * heads-up pop-up banner when unlocked and full-screen incoming UI when locked/off.
      */
     fun buildIncomingCallNotification(
         context: Context,
         callerName: String,
         phoneNumber: String,
         simSlotLabel: String = "Line 1",
-        useFullScreenIntent: Boolean = false,
+        useFullScreenIntent: Boolean = true,
         isSavedContact: Boolean = true
     ): Notification {
         ensureChannels(context)
-        val contentPending = createOpenCallPendingIntent(context, 100)
-        val answerPending = createActionBroadcastPendingIntent(
-            context,
-            101,
-            CallNotificationActionReceiver.ACTION_ANSWER_POPUP
+        val contentPending = createOpenCallPendingIntent(context, 100, isFullScreenLaunch = false)
+        val fullScreenPending = createOpenCallPendingIntent(context, 108, isFullScreenLaunch = true)
+        val answerPending = createAnswerActivityPendingIntent(
+            context = context,
+            requestCode = 101,
+            forceFullScreen = false
         )
         val declinePending = createActionBroadcastPendingIntent(
             context,
@@ -264,6 +304,7 @@ object CallNotificationManager {
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPending)
+            .addPerson(callerPerson)
             .setStyle(
                 NotificationCompat.CallStyle.forIncomingCall(
                     callerPerson,
@@ -273,7 +314,7 @@ object CallNotificationManager {
             )
 
         if (useFullScreenIntent) {
-            builder.setFullScreenIntent(contentPending, true)
+            builder.setFullScreenIntent(fullScreenPending, true)
         }
 
         return builder.build().apply {
@@ -297,11 +338,11 @@ object CallNotificationManager {
         isSpeakerOn: Boolean = false
     ): Notification {
         ensureChannels(context)
-        val contentPending = createOpenCallPendingIntent(context, 106)
-        val answerPending = createActionBroadcastPendingIntent(
-            context,
-            101,
-            CallNotificationActionReceiver.ACTION_ANSWER_POPUP
+        val contentPending = createOpenCallPendingIntent(context, 106, isFullScreenLaunch = false)
+        val answerPending = createAnswerActivityPendingIntent(
+            context = context,
+            requestCode = 109,
+            forceFullScreen = false
         )
         val declinePending = createActionBroadcastPendingIntent(
             context,
@@ -347,6 +388,7 @@ object CallNotificationManager {
             .setUsesChronometer(!isIncoming)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPending)
+            .addPerson(callerPerson)
 
         if (isIncoming) {
             builder.setStyle(
@@ -437,6 +479,7 @@ object CallNotificationManager {
             .setUsesChronometer(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPending)
+            .addPerson(callerPerson)
             .setStyle(
                 NotificationCompat.CallStyle.forOngoingCall(
                     callerPerson,
@@ -725,6 +768,50 @@ object CallNotificationManager {
             }
         } catch (_: Throwable) {
             // Ignore
+        }
+    }
+
+    /**
+     * Posts a high-priority system notification when a verified MengiCall release update is ready
+     * to install or needs one-time install permission while the app is in the background.
+     */
+    fun showAppUpdateNotification(
+        context: Context,
+        title: String,
+        body: String,
+        tapIntent: Intent
+    ) {
+        val appContext = context.applicationContext
+        ensureChannels(appContext)
+        if (!canPostNotifications(appContext)) return
+        runCatching {
+            val safeIntent = Intent(tapIntent).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                appContext,
+                NOTIFICATION_ID_APP_UPDATE,
+                safeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(appContext, CHANNEL_APP_UPDATES)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setContentIntent(pending)
+                .build()
+            NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID_APP_UPDATE, notification)
+        }
+    }
+
+    fun dismissAppUpdateNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID_APP_UPDATE)
         }
     }
 }

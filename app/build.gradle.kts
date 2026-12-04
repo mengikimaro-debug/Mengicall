@@ -16,15 +16,15 @@ android {
     applicationId = "com.aistudio.mengicall.vkwzqx"
     minSdk = 24
     targetSdk = 36
-    val resolvedVersionName = providers.gradleProperty("versionName").orNull?.takeIf { it.isNotBlank() } ?: "1.6.0"
+    val resolvedVersionName = providers.gradleProperty("versionName").orNull?.takeIf { it.isNotBlank() } ?: "1.7.0"
     val semverParts = resolvedVersionName.removePrefix("v").removePrefix("V")
       .substringBefore('-').substringBefore('+')
       .split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
     val computedVersionCode =
       (semverParts.getOrElse(0) { 1 } * 10000) +
-        (semverParts.getOrElse(1) { 6 } * 100) +
+        (semverParts.getOrElse(1) { 7 } * 100) +
         semverParts.getOrElse(2) { 0 }
-    versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: computedVersionCode.coerceAtLeast(10600)
+    versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: computedVersionCode.coerceAtLeast(10700)
     versionName = resolvedVersionName
 
     val githubRepo = providers.gradleProperty("githubRepo")

@@ -21,7 +21,8 @@ enum class AuthorityActionType {
     FULL_SCREEN_INTENT,
     DO_NOT_DISTURB_ACCESS,
     BATTERY_UNRESTRICTED,
-    NOTIFICATIONS_SETTINGS
+    NOTIFICATIONS_SETTINGS,
+    INSTALL_UNKNOWN_APPS
 }
 
 data class AuthorityCapabilityStatus(
@@ -44,6 +45,7 @@ data class AndroidAuthoritySnapshot(
     val hasFullScreenCallAuthority: Boolean = false,
     val hasDoNotDisturbOverride: Boolean = false,
     val isBatteryUnrestricted: Boolean = false,
+    val canInstallAppUpdates: Boolean = false,
     val items: List<AuthorityCapabilityStatus> = emptyList()
 ) {
     val grantedCount: Int get() = items.count { it.granted }
@@ -151,6 +153,7 @@ object AndroidAuthorityManager {
         val fullScreenOk = canUseFullScreenCalls(context)
         val dndOk = hasDoNotDisturbAccess(context)
         val batteryOk = isBatteryUnrestricted(context)
+        val installUpdatesOk = GitHubAppUpdater.canRequestPackageInstalls(context)
 
         val items = listOf(
             AuthorityCapabilityStatus(
@@ -232,6 +235,14 @@ object AndroidAuthorityManager {
                 granted = batteryOk,
                 actionType = AuthorityActionType.BATTERY_UNRESTRICTED,
                 actionLabel = if (batteryOk) "Unrestricted" else "Allow"
+            ),
+            AuthorityCapabilityStatus(
+                id = "install_app_updates",
+                title = "In-Place Auto-Update Installer",
+                subtitle = "Allow MengiCall to install signed upgrades over itself without losing data",
+                granted = installUpdatesOk,
+                actionType = AuthorityActionType.INSTALL_UNKNOWN_APPS,
+                actionLabel = if (installUpdatesOk) "Allowed" else "Allow"
             )
         )
 
@@ -246,6 +257,7 @@ object AndroidAuthorityManager {
             hasFullScreenCallAuthority = fullScreenOk,
             hasDoNotDisturbOverride = dndOk,
             isBatteryUnrestricted = batteryOk,
+            canInstallAppUpdates = installUpdatesOk,
             items = items
         )
     }

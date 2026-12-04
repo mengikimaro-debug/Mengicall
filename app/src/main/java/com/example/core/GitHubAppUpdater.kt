@@ -96,6 +96,9 @@ object GitHubAppUpdater {
     @Volatile
     private var activeDownloadTag: String? = null
 
+    @Volatile
+    private var userDismissedInstallTag: String? = null
+
     fun consumePendingConfirmIntent(id: Long) {
         if (_pendingConfirmIntent.value?.id == id) {
             _pendingConfirmIntent.value = null
@@ -235,6 +238,9 @@ object GitHubAppUpdater {
         }
 
         activeDownloadTag = release.tagName
+        if (userDismissedInstallTag == release.tagName) {
+            userDismissedInstallTag = null
+        }
         try {
             val apkFile = downloadApk(context, release)
             _state.value = AppUpdateState.Verifying(release)
@@ -276,7 +282,7 @@ object GitHubAppUpdater {
                 }
             }
             is AppUpdateState.UpdateAvailable -> {
-                if (!autoUpdateEnabled) return false
+                if (!autoUpdateEnabled || userDismissedInstallTag == current.release.tagName) return false
                 downloadVerifyAndInstall(context, current.release)
                 true
             }
@@ -284,9 +290,12 @@ object GitHubAppUpdater {
         }
     }
 
-    internal fun onConfirmUiDismissedIfStillInstalling() {
+    internal fun onConfirmUiDismissedIfStillInstalling(wasCanceledByUser: Boolean = true) {
         val current = _state.value as? AppUpdateState.Installing ?: return
         if (_pendingConfirmIntent.value != null) return
+        if (wasCanceledByUser) {
+            userDismissedInstallTag = current.release.tagName
+        }
         _state.value = AppUpdateState.UpdateAvailable(current.release)
     }
 
@@ -547,6 +556,14 @@ object GitHubAppUpdater {
                 release = release,
                 apkPath = apkFile.absolutePath
             )
+            if (!isForegroundUiActive) {
+                CallNotificationManager.showAppUpdateNotification(
+                    context = context,
+                    title = "MengiCall ${release.tagName} Ready",
+                    body = "Tap to allow in-place updates once and install automatically.",
+                    tapIntent = createUnknownSourcesSettingsIntent(context)
+                )
+            }
             return@withContext
         }
 
@@ -744,9 +761,11 @@ object GitHubAppUpdater {
     }
 
     internal fun onInstallSucceeded(context: Context, versionName: String, apkPath: String?) {
+        userDismissedInstallTag = null
         if (!apkPath.isNullOrBlank()) {
             runCatching { File(apkPath).delete() }
         }
+        CallNotificationManager.dismissAppUpdateNotification(context)
         cleanupCachedApks(context)
         _state.value = AppUpdateState.Installed(versionName)
     }

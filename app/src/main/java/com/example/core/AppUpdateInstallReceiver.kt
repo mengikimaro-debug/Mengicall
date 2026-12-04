@@ -40,6 +40,13 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                         }.getOrDefault(false)
                         if (!launched) {
                             GitHubAppUpdater.onPendingUserAction(confirmIntent, apkPath)
+                            val label = versionName.ifBlank { "latest" }
+                            CallNotificationManager.showAppUpdateNotification(
+                                context = context,
+                                title = "MengiCall $label Update Ready",
+                                body = "Tap to install in-place without losing your data.",
+                                tapIntent = confirmIntent
+                            )
                         }
                     }
                 } else if (!apkPath.isNullOrBlank()) {
@@ -48,6 +55,7 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
             }
 
             PackageInstaller.STATUS_SUCCESS -> {
+                CallNotificationManager.dismissAppUpdateNotification(context)
                 GitHubAppUpdater.onInstallSucceeded(
                     context = context,
                     versionName = versionName.ifBlank { "latest" },
@@ -81,6 +89,19 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
 
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
                 GitHubAppUpdater.onInstallFailed("Toleo hili la APK haliendani na mfumo wa simu hii.")
+            }
+
+            PackageInstaller.STATUS_FAILURE_BLOCKED,
+            PackageInstaller.STATUS_FAILURE -> {
+                val fallbackLaunched = if (!apkPath.isNullOrBlank()) {
+                    GitHubAppUpdater.launchSystemPackageInstaller(context, java.io.File(apkPath))
+                } else {
+                    false
+                }
+                if (!fallbackLaunched) {
+                    val detail = statusMessage.ifBlank { "Android installer blocked session ($status)" }
+                    GitHubAppUpdater.onInstallFailed("Update install failed: $detail")
+                }
             }
 
             else -> {

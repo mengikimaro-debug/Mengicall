@@ -71,11 +71,20 @@ class MengiInCallService : InCallService() {
     }
 
     /**
-     * Promotes or updates this InCallService as a protected Foreground Phone Call Service
-     * using the single [CallNotificationManager.NOTIFICATION_ID_CALL] so Android never kills
-     * the incoming call UI and never posts a duplicate notification.
+     * Promotes this InCallService as a protected Foreground Phone Call Service once, then updates
+     * the existing notification cleanly via NotificationManagerCompat so repeated call detail
+     * updates never reset the heads-up pop-up or drop user taps on Answer/Decline.
      */
     fun promoteOrUpdateForeground(notification: Notification) {
+        if (isRunningForeground) {
+            try {
+                androidx.core.app.NotificationManagerCompat.from(this)
+                    .notify(CallNotificationManager.NOTIFICATION_ID_CALL, notification)
+                return
+            } catch (_: Throwable) {
+                // Fall through to startForeground re-sync
+            }
+        }
         try {
             val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
@@ -90,7 +99,13 @@ class MengiInCallService : InCallService() {
             )
             isRunningForeground = true
         } catch (_: Throwable) {
-            // Fallback gracefully if OS temporarily denies FGS promotion
+            // Fallback directly to NotificationManagerCompat so incoming call popup is NEVER lost
+            try {
+                androidx.core.app.NotificationManagerCompat.from(this)
+                    .notify(CallNotificationManager.NOTIFICATION_ID_CALL, notification)
+            } catch (_: Throwable) {
+                // Permission revoked
+            }
         }
     }
 

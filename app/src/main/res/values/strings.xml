@@ -78,6 +78,7 @@
     <string name="channel_active_calls">Active Call</string>
     <string name="channel_missed_calls">Missed Calls</string>
     <string name="channel_private_messages">Messages</string>
+    <string name="channel_app_updates">App Updates</string>
 
     <!-- Accessibility Content Descriptions -->
     <string name="cd_call_contact">Call contact</string>

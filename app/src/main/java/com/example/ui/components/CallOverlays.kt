@@ -954,6 +954,7 @@ fun FullScreenCallOverlay(
                     }
 
                     // Flat Solid Matte Dual Vertical Lift-or-Tap Gesture Pods
+                    val incomingPodKey = "${session.phoneNumber}_${session.phase}"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -962,6 +963,7 @@ fun FullScreenCallOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         VerticalLiftCallPod(
+                            callKey = incomingPodKey,
                             label = stringResource(R.string.action_decline),
                             hint = "Swipe up or tap",
                             icon = Icons.Filled.CallEnd,
@@ -978,6 +980,7 @@ fun FullScreenCallOverlay(
                         )
 
                         VerticalLiftCallPod(
+                            callKey = incomingPodKey,
                             label = stringResource(R.string.action_answer_popup),
                             hint = "Swipe up or tap",
                             icon = Icons.Filled.Call,
@@ -1170,6 +1173,7 @@ fun FullScreenCallOverlay(
  */
 @Composable
 private fun VerticalLiftCallPod(
+    callKey: String,
     label: String,
     hint: String,
     icon: ImageVector,
@@ -1191,8 +1195,8 @@ private fun VerticalLiftCallPod(
     val orbSize = 68.dp
     val innerPad = 8.dp
 
-    val dragY = remember { Animatable(0f) }
-    var triggered by remember { mutableStateOf(false) }
+    val dragY = remember(callKey) { Animatable(0f) }
+    var triggered by remember(callKey) { mutableStateOf(false) }
 
     val anim = rememberInfiniteTransition(label = "vertical_pod_anim_$label")
     val chevronFloatDp by anim.animateFloat(
@@ -1222,6 +1226,13 @@ private fun VerticalLiftCallPod(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(podHeight)
+                .clip(RoundedCornerShape(42.dp))
+                .clickable {
+                    if (!triggered) {
+                        triggered = true
+                        onTrigger()
+                    }
+                }
                 .testTag(podTag),
             shape = RoundedCornerShape(42.dp),
             color = containerColor,

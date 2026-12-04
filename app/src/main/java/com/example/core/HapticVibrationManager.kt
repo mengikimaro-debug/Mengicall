@@ -163,6 +163,11 @@ object HapticVibrationManager {
     ) {
         if (!vibrationEnabled.get()) return
         val appContext = context.applicationContext
+        val ringerMode = runCatching {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            am?.ringerMode ?: android.media.AudioManager.RINGER_MODE_NORMAL
+        }.getOrDefault(android.media.AudioManager.RINGER_MODE_NORMAL)
+        if (ringerMode == android.media.AudioManager.RINGER_MODE_SILENT) return
         stopIncomingCallVibration(appContext)
 
         isIncomingRingingActive.set(true)

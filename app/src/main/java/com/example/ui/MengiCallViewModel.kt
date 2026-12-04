@@ -502,6 +502,7 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
             prefsRepo.preferencesFlow.collect { prefs ->
                 HapticVibrationManager.setEnabled(prefs.vibrationEnabled)
                 CallNotificationManager.setHideSavedCallerNumber(prefs.hideSavedCallerNumberInCalls)
+                CallSessionController.setPopupPreferredWhenUnlocked(prefs.popupStaysPopup)
             }
         }
 
@@ -956,6 +957,7 @@ class MengiCallViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setPopupStaysPopup(enabled: Boolean) {
         HapticVibrationManager.vibrateTabSlide(appContext)
+        CallSessionController.setPopupPreferredWhenUnlocked(enabled)
         viewModelScope.launch { prefsRepo.setPopupStaysPopup(enabled) }
     }
 
